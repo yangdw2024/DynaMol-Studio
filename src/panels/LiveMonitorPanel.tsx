@@ -67,10 +67,16 @@ export const LiveMonitorPanel: React.FC<LiveMonitorPanelProps> = ({
   onExecuteCommands,
   onAppendLog,
 }) => {
+  const availableTelemetryFiles = useMemo(() => {
+    const list = [...(overview?.jsonl_files ?? []), ...(overview?.log_files ?? [])];
+    return list.length > 0 ? list : ["md.log"];
+  }, [overview?.jsonl_files, overview?.log_files]);
+
   const defaultLog = useMemo(() => {
-    const logs = overview?.log_files ?? [];
-    return logs.includes("md.log") ? "md.log" : logs[0] || "md.log";
-  }, [overview?.log_files]);
+    if (availableTelemetryFiles.includes("outputs/telemetry.jsonl")) return "outputs/telemetry.jsonl";
+    if (availableTelemetryFiles.includes("md.log")) return "md.log";
+    return availableTelemetryFiles[0] || "md.log";
+  }, [availableTelemetryFiles]);
 
   const [selectedLog, setSelectedLog] = useState(defaultLog);
   const [targetTempK, setTargetTempK] = useState("300");
@@ -266,9 +272,9 @@ export const LiveMonitorPanel: React.FC<LiveMonitorPanelProps> = ({
             value={selectedLog}
             onChange={(e) => setSelectedLog(e.target.value)}
             className="gmx-select h-[27px] w-auto text-[11px] py-0 font-mono"
-            title="选择监控的日志文件"
+            title="选择监控的日志文件 (md.log 或 DynaMol telemetry.jsonl)"
           >
-            {(overview?.log_files?.length ? overview.log_files : ["md.log"]).map((f) => (
+            {availableTelemetryFiles.map((f) => (
               <option key={f} value={f}>
                 {target.type === "LinuxSsh" ? `SSH:${f}` : f}
               </option>
@@ -485,6 +491,10 @@ export const LiveMonitorPanel: React.FC<LiveMonitorPanelProps> = ({
           </div>
           <div className="font-mono text-[10.5px] truncate" style={{ color: "var(--text-secondary)" }}>
             ETA: {snapshot?.eta_text ?? "—"}
+            {snapshot?.vram_mib ? ` · VRAM ${fmtVal(snapshot.vram_mib, 0)}M` : ""}
+            {snapshot?.evap_count !== null && snapshot?.evap_count !== undefined
+              ? ` · 蒸发 ${snapshot.evap_count}`
+              : ""}
           </div>
         </div>
 

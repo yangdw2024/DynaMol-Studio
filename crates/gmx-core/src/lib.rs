@@ -1,4 +1,6 @@
 pub mod ai_bridge;
+pub mod autotuner;
+pub mod ecosystem;
 pub mod mdp;
 pub mod jobs;
 pub mod mmpbsa;

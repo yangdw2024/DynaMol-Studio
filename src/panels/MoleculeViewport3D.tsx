@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import * as $3Dmol from "3dmol";
 import type { Structure3DData, ThemeMode, WorkspaceOverview } from "../types/gromacs";
-import { loadStructure3D, pickFile } from "../services/tauriBridge";
+import { exportMolnovaScene, loadStructure3D, pickFile } from "../services/tauriBridge";
 import { autoContrastTextColor } from "../utils/appearance";
+import { triggerTextDownload } from "../utils/chartTheme";
 
 interface MoleculeViewport3DProps {
   workDir: string;
@@ -531,6 +532,36 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
           >
             <RotateCcw className="w-3.5 h-3.5" />
             复位
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const res = await exportMolnovaScene(workDir, {
+                  title: data?.title || "OPV Active Layer",
+                  structure_file: activeStructureFile || "md.gro",
+                  trajectory_file: overview?.dmtj_files?.[0] || overview?.xtc_files?.[0] || null,
+                  topology_file: overview?.top_files?.[0] || null,
+                  donor_resname: "PM6",
+                  acceptor_resname: "BTP",
+                  guest_resname: null,
+                  background: "transparent",
+                  dpi: 600,
+                });
+                triggerTextDownload(
+                  "molnova_scene.json",
+                  JSON.stringify(res.scene, null, 2),
+                  "application/json;charset=utf-8"
+                );
+                onLog("system", `已导出 MolNova 600 DPI 顶刊渲染清单 (${res.scene_path})`);
+              } catch (err) {
+                onLog("stderr", `导出 molnova.scene.v1 失败: ${err}`);
+              }
+            }}
+            className="gmx-btn gmx-btn-sm"
+            title="导出 molnova.scene.v1 移交 MolNova 进行 600 DPI AO 顶刊渲染"
+          >
+            MolNova 600 DPI
           </button>
           <button
             type="button"

@@ -6,6 +6,19 @@ use gmx_core::{
         build_diagnostic_prompt, detect_ai_cli_bridges, run_ai_cli_bridge,
         run_openai_compatible_chat, validate_openai_endpoint_url, AiCliBridgeInfo,
     },
+    autotuner::{
+        build_20ps_benchmark_plan, build_smart_resume_command, build_windows_scratch_staging_script,
+        check_binary_trajectory_integrity, evaluate_equilibration_gate, lint_and_tune_mdp,
+        list_opv_workflow_templates, plan_dual_gpu_concurrency, probe_host_hardware_and_gmx,
+        BenchmarkSuitePlan, BinaryIntegrityReport, DualConcurrencyPlan, EquilibrationGateVerdict,
+        HostHardwareAudit, MdpAuditReport, OpvWorkflowTemplate, SmartResumePlan,
+    },
+    ecosystem::{
+        build_cloud_muse_script, build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
+        build_molnova_command, export_dynamol_run_bundle, export_molnova_scene_file,
+        inspect_dynamol_run_bundle, DualEngineRunRequest, DynamolRunBundle, MdEngineKind,
+        MolnovaSceneRequest, MolnovaSceneV1, RunBundleExportRequest, RunBundleSummary,
+    },
     mdp::{build_annealing_mdp, build_plumed_abf, build_plumed_metad, build_simple_mdp},
     mmpbsa::{build_mmpbsa_in, MmpbsaConfig},
     runner::{
@@ -28,7 +41,7 @@ use gmx_core::{
     },
     text::{
         decode_text_bytes, probe_environment, read_text_file_bounded, validate_cli_arg,
-        validate_fs_path, validate_gmx_executable_path, EnvironmentProbe, MAX_TEXT_READ_BYTES,
+        validate_engine_executable_path, validate_fs_path, EnvironmentProbe, MAX_TEXT_READ_BYTES,
     },
     validation::{
         extract_grompp_warnings, load_structure_for_3d, parse_gro_preview,
@@ -42,8 +55,8 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 const ALLOWED_LOCAL_WRITE_EXTENSIONS: &[&str] = &[
-    ".xvg", ".gro", ".pdb", ".log", ".edr", ".top", ".itp", ".mdp", ".json", ".sh", ".ps1",
-    ".bat", ".md", ".txt", ".csv",
+    ".xvg", ".gro", ".pdb", ".log", ".edr", ".top", ".itp", ".mdp", ".json", ".jsonl", ".sh",
+    ".ps1", ".bat", ".md", ".txt", ".csv", ".dmtj", ".cub",
 ];
 
 fn app_state_base_dir() -> Option<PathBuf> {
@@ -134,10 +147,15 @@ pub struct WorkspaceOverview {
     pub mdp_files: Vec<String>,
     pub tpr_files: Vec<String>,
     pub xtc_files: Vec<String>,
+    pub dmtj_files: Vec<String>,
     pub edr_files: Vec<String>,
     pub ndx_files: Vec<String>,
     pub xvg_files: Vec<String>,
+    pub csv_files: Vec<String>,
+    pub jsonl_files: Vec<String>,
     pub log_files: Vec<String>,
+    pub has_run_bundle: bool,
+    pub has_molnova_scene: bool,
     pub next_sa_loop: usize,
     pub last_completed_sa_loop: Option<usize>,
 }
@@ -176,10 +194,17 @@ fn inspect_workspace(workspace_dir: String) -> WorkspaceOverview {
         mdp_files: Vec::new(),
         tpr_files: Vec::new(),
         xtc_files: Vec::new(),
+        dmtj_files: Vec::new(),
         edr_files: Vec::new(),
         ndx_files: Vec::new(),
         xvg_files: Vec::new(),
+        csv_files: Vec::new(),
+        jsonl_files: Vec::new(),
         log_files: Vec::new(),
+        has_run_bundle: is_dir && dir.join("bundle.json").is_file(),
+        has_molnova_scene: is_dir
+            && (dir.join("molnova_scene.json").is_file()
+                || dir.join("outputs").join("molnova_scene.json").is_file()),
         next_sa_loop,
         last_completed_sa_loop,
     };
@@ -202,14 +227,42 @@ fn inspect_workspace(workspace_dir: String) -> WorkspaceOverview {
                         overview.tpr_files.push(name.to_string());
                     } else if lower.ends_with(".xtc") || lower.ends_with(".trr") {
                         overview.xtc_files.push(name.to_string());
+                    } else if lower.ends_with(".dmtj") {
+                        overview.dmtj_files.push(name.to_string());
                     } else if lower.ends_with(".edr") {
                         overview.edr_files.push(name.to_string());
                     } else if lower.ends_with(".ndx") {
                         overview.ndx_files.push(name.to_string());
                     } else if lower.ends_with(".xvg") {
                         overview.xvg_files.push(name.to_string());
+                    } else if lower.ends_with(".csv") {
+                        overview.csv_files.push(name.to_string());
+                    } else if lower.ends_with(".jsonl") {
+                        overview.jsonl_files.push(name.to_string());
                     } else if lower.ends_with(".log") {
                         overview.log_files.push(name.to_string());
+                    }
+                }
+            }
+        }
+        for sub in ["outputs", "analysis_csv", "transport_csv"] {
+            let sub_dir = dir.join(sub);
+            if sub_dir.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(&sub_dir) {
+                    for entry in entries.flatten() {
+                        if let Some(name) = entry.file_name().to_str() {
+                            let rel = format!("{sub}/{name}");
+                            let lower = name.to_ascii_lowercase();
+                            if lower.ends_with(".csv") {
+                                overview.csv_files.push(rel);
+                            } else if lower.ends_with(".jsonl") {
+                                overview.jsonl_files.push(rel);
+                            } else if lower.ends_with(".dmtj") {
+                                overview.dmtj_files.push(rel);
+                            } else if lower.ends_with(".xtc") {
+                                overview.xtc_files.push(rel);
+                            }
+                        }
                     }
                 }
             }
@@ -221,9 +274,12 @@ fn inspect_workspace(workspace_dir: String) -> WorkspaceOverview {
         overview.mdp_files.sort();
         overview.tpr_files.sort();
         overview.xtc_files.sort();
+        overview.dmtj_files.sort();
         overview.edr_files.sort();
         overview.ndx_files.sort();
         overview.xvg_files.sort();
+        overview.csv_files.sort();
+        overview.jsonl_files.sort();
         overview.log_files.sort();
     }
     overview
@@ -743,9 +799,24 @@ async fn submit_job(
     work_dir: String,
     specs: Vec<CommandSpec>,
 ) -> Result<String, String> {
-    if let ExecutionTarget::Local { ref gmx_path } = target {
-        validate_gmx_executable_path(gmx_path, Some(Path::new(&work_dir)))
-            .map_err(|e| e.to_string())?;
+    if matches!(target, ExecutionTarget::Local { .. }) {
+        let wd = Path::new(&work_dir);
+        for spec in &specs {
+            let base = Path::new(&spec.program)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let engine_kind = if base.starts_with("dynamol") {
+                "dynamol"
+            } else if base.starts_with("molnova") {
+                "molnova"
+            } else {
+                "gromacs"
+            };
+            validate_engine_executable_path(engine_kind, &spec.program, Some(wd))
+                .map_err(|e| e.to_string())?;
+        }
     }
     jobs.submit(target, work_dir, specs)
 }
@@ -848,6 +919,215 @@ fn read_file_cmd(path: String) -> Result<String, String> {
         .map_err(|e| format!("读取文件失败 {path}: {e}"))
 }
 
+// ── Phase D: Dual-Engine Ecosystem (`dynamol.run_bundle.v1`, `molnova.scene.v1`) & GPU AutoTuner ──
+
+#[tauri::command]
+fn probe_host_hardware_cmd(gmx_bin: Option<String>) -> HostHardwareAudit {
+    probe_host_hardware_and_gmx(gmx_bin.as_deref())
+}
+
+#[tauri::command]
+fn lint_and_tune_mdp_cmd(mdp_text: String, cpu_threads: usize, has_gpu: bool) -> MdpAuditReport {
+    lint_and_tune_mdp(&mdp_text, cpu_threads, has_gpu)
+}
+
+#[tauri::command]
+fn build_20ps_benchmark_cmd(
+    gmx_bin: String,
+    mdp_text: String,
+    gro_file: String,
+    top_file: String,
+    dt_ps: f64,
+    cpu_threads: usize,
+    work_dir: Option<String>,
+) -> Result<BenchmarkSuitePlan, String> {
+    build_20ps_benchmark_plan(
+        &gmx_bin,
+        &mdp_text,
+        &gro_file,
+        &top_file,
+        dt_ps,
+        cpu_threads,
+        work_dir.as_deref().map(Path::new),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn plan_dual_gpu_concurrency_cmd(
+    gmx_bin: String,
+    deffnm_a: String,
+    deffnm_b: String,
+    cpu_threads: usize,
+    total_vram_mib: u64,
+    single_job_vram_mib: u64,
+    gpu_temp_c: f64,
+    work_dir: Option<String>,
+) -> Result<DualConcurrencyPlan, String> {
+    plan_dual_gpu_concurrency(
+        &gmx_bin,
+        &deffnm_a,
+        &deffnm_b,
+        cpu_threads,
+        total_vram_mib,
+        single_job_vram_mib,
+        gpu_temp_c,
+        work_dir.as_deref().map(Path::new),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn check_binary_integrity_cmd(file_path: String) -> Result<BinaryIntegrityReport, String> {
+    check_binary_trajectory_integrity(Path::new(&file_path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn build_smart_resume_cmd(
+    work_dir: String,
+    deffnm: String,
+    engine: Option<String>,
+    exe_path: String,
+    gro_file: Option<String>,
+    top_file: Option<String>,
+) -> Result<SmartResumePlan, String> {
+    let eng = MdEngineKind::parse_opt(engine.as_deref()).map_err(|e| e.to_string())?;
+    build_smart_resume_command(
+        Path::new(&work_dir),
+        &deffnm,
+        eng,
+        &exe_path,
+        gro_file.as_deref(),
+        top_file.as_deref(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn build_scratch_staging_script_cmd(
+    job_name: String,
+    deffnm: String,
+    gmx_bin: String,
+) -> Result<String, String> {
+    build_windows_scratch_staging_script(&job_name, &deffnm, &gmx_bin).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn evaluate_equilibration_gate_cmd(
+    stage: String,
+    log_path: String,
+    target_temp_k: f64,
+    max_fmax: f64,
+) -> Result<EquilibrationGateVerdict, String> {
+    let snap = read_md_telemetry_incremental(Path::new(&log_path), 0, Some(target_temp_k))
+        .map_err(|e| e.to_string())?;
+    Ok(evaluate_equilibration_gate(
+        &stage,
+        &snap,
+        target_temp_k,
+        max_fmax,
+    ))
+}
+
+#[tauri::command]
+fn list_opv_workflow_templates_cmd() -> Vec<OpvWorkflowTemplate> {
+    list_opv_workflow_templates()
+}
+
+#[tauri::command]
+fn export_run_bundle_cmd(
+    work_dir: String,
+    req: RunBundleExportRequest,
+) -> Result<RunBundleSummary, String> {
+    export_dynamol_run_bundle(Path::new(&work_dir), &req).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn inspect_run_bundle_cmd(work_dir: String) -> Result<Option<DynamolRunBundle>, String> {
+    inspect_dynamol_run_bundle(Path::new(&work_dir)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn build_dual_engine_md_cmd(
+    req: DualEngineRunRequest,
+    work_dir: Option<String>,
+) -> Result<Vec<CommandSpec>, String> {
+    build_dual_engine_md_commands(&req, work_dir.as_deref().map(Path::new))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn build_dynamol_analysis_cmd(
+    exe: String,
+    task: String,
+    traj_file: String,
+    top_file: String,
+    csv_out_dir: String,
+    kmc_mode: Option<String>,
+    coupling_json: Option<String>,
+    work_dir: String,
+) -> Result<CommandSpec, String> {
+    build_dynamol_opv_analysis_command(
+        &exe,
+        &task,
+        &traj_file,
+        &top_file,
+        &csv_out_dir,
+        kmc_mode.as_deref(),
+        coupling_json.as_deref(),
+        Some(Path::new(&work_dir)),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn build_cloud_muse_script_cmd(
+    job_name: String,
+    gpu_tier: String,
+    commands: Vec<CommandSpec>,
+) -> Result<String, String> {
+    build_cloud_muse_script(&job_name, &gpu_tier, &commands).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize)]
+pub struct ExportMolnovaResult {
+    pub scene_path: String,
+    pub scene: MolnovaSceneV1,
+}
+
+#[tauri::command]
+fn export_molnova_scene_cmd(
+    work_dir: String,
+    req: MolnovaSceneRequest,
+) -> Result<ExportMolnovaResult, String> {
+    let (p, scene) =
+        export_molnova_scene_file(Path::new(&work_dir), &req).map_err(|e| e.to_string())?;
+    Ok(ExportMolnovaResult {
+        scene_path: p.display().to_string(),
+        scene,
+    })
+}
+
+#[tauri::command]
+fn build_molnova_render_cmd(
+    molnova_bin: String,
+    scene_rel_path: String,
+    headless_out_png: Option<String>,
+    work_dir: Option<String>,
+    dpi: u32,
+) -> Result<CommandSpec, String> {
+    build_molnova_command(
+        &molnova_bin,
+        &scene_rel_path,
+        headless_out_png.as_deref(),
+        work_dir.as_deref().map(Path::new),
+        dpi,
+    )
+    .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let state_dir = app_state_base_dir().map(|base| base.join("jobs"));
@@ -901,6 +1181,22 @@ pub fn run() {
             probe_environment_cmd,
             rollback_backup_cmd,
             read_manifest_cmd,
+            probe_host_hardware_cmd,
+            lint_and_tune_mdp_cmd,
+            build_20ps_benchmark_cmd,
+            plan_dual_gpu_concurrency_cmd,
+            check_binary_integrity_cmd,
+            build_smart_resume_cmd,
+            build_scratch_staging_script_cmd,
+            evaluate_equilibration_gate_cmd,
+            list_opv_workflow_templates_cmd,
+            export_run_bundle_cmd,
+            inspect_run_bundle_cmd,
+            build_dual_engine_md_cmd,
+            build_dynamol_analysis_cmd,
+            build_cloud_muse_script_cmd,
+            export_molnova_scene_cmd,
+            build_molnova_render_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

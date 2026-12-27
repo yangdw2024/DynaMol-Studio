@@ -7,7 +7,7 @@
 
 [English](README.md) | [中文说明](README_ZH.md) | [Full User Manual (中文说明书)](docs/USER_MANUAL.md) | [Validation & Boundaries](docs/VALIDATION.md)
 
-**GROMACS Studio** is a next-generation molecular dynamics workbench and official Rust MCP server (`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`), engineered for reproducible GROMACS workflows, `-maxwarn 0` safety auditing, publication-grade 2D/3D visualization, and AI-agent automation.
+**GROMACS Studio** is a next-generation dual-engine (`GROMACS + DynaMol`) molecular dynamics workbench, hardware-aware GPU AutoTuner, headless web daemon (`gmx-studio-daemon`), and official 18-tool Rust MCP server (`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`), engineered for the 8-repository OPV/OSC computational ecosystem (`dynamol.run_bundle.v1`, `telemetry.jsonl`, `ecofig.style.v1`, and `molnova.scene.v1`).
 
 > **Scientific honesty**: Exit code `0` confirms process completion—never force-field, ensemble, or convergence correctness. Always inspect `.gro`, `md.log`, and equilibrium criteria.
 
@@ -22,7 +22,7 @@
 - **Publication-Grade 2D XVG Plotting (`FloatingPlotCard`)**: Decoupled from UI dark mode (`ACS Bold` white default, `Nature Minimal`, `Transparent Ink`, `Dark Talk`), 7 palettes (incl. Okabe-Ito colorblind-safe), paired `reverseX` / `reverseY`, right-click draggable/resizable control card, 600 DPI PNG, true vector SVG, and CSV / LaTeX (`booktabs`) / Word three-line table exports.
 - **Interactive 3D Molecular Viewport**: `Ball & Stick`, **`Licorice (0.16 Å)`**, `Stick`, `Cartoon`, `Sphere`, `Line`; `Front / Side / Top / Reset` views; independent atom labels (off by default, auto contrast ink); solvent toggle, crystal box, and SA Z-cut plane.
 - **Safe MD Pipeline & SA Evaporation**: Defaults strictly to `-maxwarn 0` with `simulation_manifest.json` override audit logging; distinguishes spatial `z_top`/`z_bottom` from GRO record order; automatic `.bak` backup rollback vs. artifact reuse.
-- **Hardened Rust Core & Official 14-Tool MCP Server (`gmx-mcp`)**: BOM + Windows GBK (CP936) decoding, `64 MiB` bounded reads & `16 MiB` log tail scanning, `MAX_GRO_ATOMS = 5_000_000` OOM guard, `ActiveRunGuard` RAII cleanup, `gmx` allowlist & workspace-dir execution block, WSL2 `bash -s` stdin quoting, strict SSH quoting, and dynamic environment probing (`PATH` / `wsl -l -q` / `~/.ssh/config`).
+- **Hardened Rust Core, Headless Web Daemon & Official 18-Tool Dual-Engine MCP Server (`gmx-mcp`)**: Native `MdEngineAdapter` (`GROMACS | DynaMol`), `MDP Performance Doctor & GPU AutoTuner` (`sm_120` PTX pre-flight, `tau_p`/`nstcomm` sync tuning, 20 ps micro-benchmarks, `-pinoffset` dual concurrency, `.xtc` CRLF integrity check), Physical Equilibration Gatekeeper, `ecofig.style.v1` 1:1 print-scale 2D plotting (`.xvg` + DynaMol `.csv`), one-click `molnova.scene.v1` 600 DPI 3D handoff, and `gmx-studio-daemon` (`127.0.0.1:18430`) for headless Linux servers.
 
 ## Feature Gallery
 

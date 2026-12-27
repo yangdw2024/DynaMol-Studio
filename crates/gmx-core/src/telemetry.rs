@@ -43,6 +43,10 @@ pub struct TelemetryPoint {
     pub pressure: Option<f64>,
     pub volume: Option<f64>,
     pub density: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vram_mib: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evap_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,7 +57,9 @@ pub struct MdTelemetrySnapshot {
     pub next_offset: u64,
     pub truncated: bool,
     pub reset_detected: bool,
-    pub mode: String, // "em" | "md" | "unknown"
+    #[serde(default = "default_engine_label")]
+    pub engine: String, // "gromacs" | "dynamol"
+    pub mode: String, // "em" | "md" | "evaporation" | "unknown"
     pub latest_step: Option<u64>,
     pub latest_time_ps: Option<f64>,
     pub potential: Option<f64>,
@@ -66,6 +72,10 @@ pub struct MdTelemetrySnapshot {
     pub fmax: Option<f64>,
     pub performance_ns_per_day: Option<f64>,
     pub performance_hours_per_ns: Option<f64>,
+    #[serde(default)]
+    pub vram_mib: Option<f64>,
+    #[serde(default)]
+    pub evap_count: Option<u64>,
     pub eta_text: Option<String>,
     pub lincs_warning_count: usize,
     pub has_non_finite: bool,
@@ -74,6 +84,10 @@ pub struct MdTelemetrySnapshot {
     pub converged: Option<bool>,
     pub series: Vec<TelemetryPoint>,
     pub alerts: Vec<TelemetryAlert>,
+}
+
+fn default_engine_label() -> String {
+    "gromacs".to_string()
 }
 
 impl MdTelemetrySnapshot {
@@ -85,6 +99,7 @@ impl MdTelemetrySnapshot {
             next_offset: 0,
             truncated: false,
             reset_detected: false,
+            engine: "gromacs".to_string(),
             mode: "unknown".to_string(),
             latest_step: None,
             latest_time_ps: None,
@@ -98,6 +113,8 @@ impl MdTelemetrySnapshot {
             fmax: None,
             performance_ns_per_day: None,
             performance_hours_per_ns: None,
+            vram_mib: None,
+            evap_count: None,
             eta_text: None,
             lincs_warning_count: 0,
             has_non_finite: false,
@@ -233,7 +250,126 @@ pub fn parse_md_telemetry_chunk(
     snap.reset_detected = reset_detected;
 
     let lines: Vec<&str> = text.lines().collect();
-    let mut i = 0usize;
+    let is_jsonl = file_path.to_ascii_lowercase().ends_with(".jsonl")
+        || lines
+            .iter()
+            .find(|l| !l.trim().is_empty())
+            .is_some_and(|first| first.trim().starts_with('{') && first.contains("\"step\""));
+
+    if is_jsonl {
+        snap.engine = "dynamol".to_string();
+        snap.mode = "md".to_string();
+        for raw_line in &lines {
+            let trimmed = raw_line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if is_non_finite_line(trimmed) {
+                snap.has_non_finite = true;
+            }
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+                continue;
+            };
+            let mut non_finite_seen = false;
+            let mut get_f64 = |keys: &[&str]| -> Option<f64> {
+                for k in keys {
+                    if let Some(v) = val.get(*k).and_then(|x| x.as_f64()) {
+                        if v.is_finite() {
+                            return Some(v);
+                        } else {
+                            non_finite_seen = true;
+                        }
+                    }
+                }
+                None
+            };
+            let step = val.get("step").and_then(|x| x.as_u64()).unwrap_or(0);
+            let time_ps = get_f64(&["time_ps", "time"]).unwrap_or(0.0);
+            let pot = get_f64(&["pot_kj", "potential", "potential_kj_mol"]);
+            let kin = get_f64(&["kin_kj", "kinetic", "kinetic_kj_mol"]);
+            let tot = get_f64(&["tot_kj", "total_energy"]);
+            let temp = get_f64(&["temp_k", "temperature"]);
+            let press = get_f64(&["pressure_bar", "pressure"]);
+            let vol = get_f64(&["volume_nm3", "volume"]);
+            let dens = get_f64(&["density", "density_kg_m3"]);
+            let ns_day = get_f64(&["ns_per_day", "performance_ns_per_day"]);
+            let vram = get_f64(&["vram_mib"]);
+            let fmax = get_f64(&["fmax"]);
+            let evap = val.get("evap_count").and_then(|x| x.as_u64());
+            if non_finite_seen {
+                snap.has_non_finite = true;
+            }
+            if let Some(lw) = val.get("lincs_warnings").and_then(|x| x.as_u64()) {
+                snap.lincs_warning_count = lw as usize;
+            }
+            if val.get("finished").and_then(|x| x.as_bool()) == Some(true) {
+                snap.finished = true;
+            }
+            if let Some(conv) = val.get("converged").and_then(|x| x.as_bool()) {
+                snap.converged = Some(conv);
+            }
+            if evap.is_some() {
+                snap.mode = "evaporation".to_string();
+            } else if fmax.is_some() && temp.is_none() {
+                snap.mode = "em".to_string();
+            }
+            snap.latest_step = Some(step);
+            snap.latest_time_ps = Some(time_ps);
+            if pot.is_some() {
+                snap.potential = pot;
+            }
+            if kin.is_some() {
+                snap.kinetic = kin;
+            }
+            if tot.is_some() {
+                snap.total_energy = tot;
+            }
+            if temp.is_some() {
+                snap.temperature = temp;
+            }
+            if press.is_some() {
+                snap.pressure = press;
+            }
+            if vol.is_some() {
+                snap.volume = vol;
+            }
+            if dens.is_some() {
+                snap.density = dens;
+            }
+            if fmax.is_some() {
+                snap.fmax = fmax;
+            }
+            if let Some(nd) = ns_day {
+                snap.performance_ns_per_day = Some(nd);
+                if nd > 1e-6 {
+                    snap.performance_hours_per_ns = Some(24.0 / nd);
+                }
+            }
+            if vram.is_some() {
+                snap.vram_mib = vram;
+            }
+            if evap.is_some() {
+                snap.evap_count = evap;
+            }
+            if snap.series.len() < MAX_TELEMETRY_POINTS * 2 {
+                snap.series.push(TelemetryPoint {
+                    step,
+                    time_ps,
+                    potential: pot,
+                    kinetic: kin,
+                    total_energy: tot,
+                    temperature: temp,
+                    pressure: press,
+                    volume: vol,
+                    density: dens,
+                    vram_mib: vram,
+                    evap_count: evap,
+                });
+            }
+        }
+    }
+
+    let mut i = if is_jsonl { lines.len() } else { 0usize };
     let mut current_step: Option<u64> = None;
     let mut current_time: Option<f64> = None;
     let mut pending_point: Option<TelemetryPoint> = None;
@@ -306,6 +442,8 @@ pub fn parse_md_telemetry_chunk(
                         pressure: None,
                         volume: None,
                         density: None,
+                        vram_mib: None,
+                        evap_count: None,
                     });
                 }
             }
@@ -339,6 +477,8 @@ pub fn parse_md_telemetry_chunk(
                         pressure: None,
                         volume: None,
                         density: None,
+                        vram_mib: None,
+                        evap_count: None,
                     });
                     i += 2;
                     continue;
@@ -390,6 +530,8 @@ pub fn parse_md_telemetry_chunk(
                     pressure: None,
                     volume: None,
                     density: None,
+                    vram_mib: None,
+                    evap_count: None,
                 });
                 for (hdr, val_str) in headers.iter().zip(values.iter()) {
                     let val = parse_f64_token(val_str);
@@ -829,5 +971,31 @@ Performance:      142.345        0.169
         assert!(build_resume_mdrun_command("../evil", "gmx").is_err());
         assert!(build_resume_mdrun_command("-flag", "gmx").is_err());
         assert!(build_resume_mdrun_command("ok", "evil.bat").is_err());
+    }
+
+    #[test]
+    fn parses_dynamol_telemetry_jsonl_stream_with_vram_and_evaporation() {
+        let jsonl = "\
+{\"step\":500,\"time_ps\":1.0,\"temp_k\":300.2,\"pot_kj\":-124000.0,\"ns_per_day\":145.7,\"vram_mib\":1480.5,\"evap_count\":12}
+{\"step\":1000,\"time_ps\":2.0,\"temp_k\":299.8,\"pot_kj\":-124650.0,\"ns_per_day\":146.2,\"vram_mib\":1482.0,\"evap_count\":27,\"finished\":true}
+";
+        let s = parse_md_telemetry_chunk(
+            jsonl,
+            "outputs/telemetry.jsonl",
+            Some(300.0),
+            0,
+            jsonl.len() as u64,
+            jsonl.len() as u64,
+            false,
+            false,
+        );
+        assert_eq!(s.engine, "dynamol");
+        assert_eq!(s.mode, "evaporation");
+        assert_eq!(s.latest_step, Some(1000));
+        assert_eq!(s.evap_count, Some(27));
+        assert!((s.vram_mib.unwrap() - 1482.0).abs() < 0.01);
+        assert!((s.performance_ns_per_day.unwrap() - 146.2).abs() < 0.01);
+        assert!(s.finished);
+        assert_eq!(s.series.len(), 2);
     }
 }

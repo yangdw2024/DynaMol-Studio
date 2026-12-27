@@ -4,6 +4,18 @@ export const TAB_META: Record<
   TabId,
   { zh: string; en: string; shortZh: string; shortEn: string }
 > = {
+  ecosystem: {
+    zh: "双引擎 (GROMACS + DynaMol) 与 8 仓库生态联动",
+    en: "Dual-Engine (GROMACS + DynaMol) & 8-Repo Ecosystem Hub",
+    shortZh: "双引擎联动",
+    shortEn: "Ecosystem",
+  },
+  tuner: {
+    zh: "GPU 硬件预检 (sm_120) · MDP 隐形同步医生 · 双并发调优",
+    en: "GPU Hardware Audit (sm_120) · MDP Doctor · Dual Concurrency",
+    shortZh: "GPU 调优",
+    shortEn: "AutoTuner",
+  },
   md: {
     zh: "Part 1 · MD 全流程工作流",
     en: "Part 1 · MD Pipeline DAG",

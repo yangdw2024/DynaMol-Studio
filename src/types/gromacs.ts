@@ -12,6 +12,8 @@ export type ThemeMode =
 
 export type TabId =
   | "md"
+  | "ecosystem"
+  | "tuner"
   | "structure"
   | "sampling"
   | "trajectory"
@@ -19,6 +21,8 @@ export type TabId =
   | "mmpbsa"
   | "script"
   | "mcp";
+
+export type MdEngineKind = "gromacs" | "dynamol";
 
 export type SolventDeleteStrategy = "z_top" | "z_bottom" | "bottom" | "top";
 
@@ -62,6 +66,7 @@ export interface CommandSpec {
   args: string[];
   stdin: string | null;
   description: string;
+  env?: [string, string][];
 }
 
 export interface MdPipelineConfig {
@@ -149,10 +154,15 @@ export interface WorkspaceOverview {
   mdp_files: string[];
   tpr_files: string[];
   xtc_files: string[];
+  dmtj_files?: string[];
   edr_files: string[];
   ndx_files: string[];
   xvg_files: string[];
+  csv_files?: string[];
+  jsonl_files?: string[];
   log_files: string[];
+  has_run_bundle?: boolean;
+  has_molnova_scene?: boolean;
   next_sa_loop: number;
   last_completed_sa_loop: number | null;
 }
@@ -218,6 +228,8 @@ export interface TelemetryPoint {
   pressure: number | null;
   volume: number | null;
   density: number | null;
+  vram_mib?: number | null;
+  evap_count?: number | null;
 }
 
 export interface MdTelemetrySnapshot {
@@ -227,6 +239,7 @@ export interface MdTelemetrySnapshot {
   next_offset: number;
   truncated: boolean;
   reset_detected: boolean;
+  engine?: string;
   mode: string;
   latest_step: number | null;
   latest_time_ps: number | null;
@@ -240,6 +253,8 @@ export interface MdTelemetrySnapshot {
   fmax: number | null;
   performance_ns_per_day: number | null;
   performance_hours_per_ns: number | null;
+  vram_mib?: number | null;
+  evap_count?: number | null;
   eta_text: string | null;
   lincs_warning_count: number;
   has_non_finite: boolean;
@@ -258,4 +273,201 @@ export interface AiCliBridgeInfo {
   setup_commands: string[];
   notes: string[];
   warning: string | null;
+}
+
+// ── Phase D: Dual-Engine Ecosystem & GPU Hardware AutoTuner Types ─────────
+
+export interface DynamolRunBundle {
+  schema: string;
+  engine: string;
+  title: string;
+  structure_gro: string;
+  topology_top: string;
+  itp_dir: string;
+  mdp_file: string;
+  workflow_file: string | null;
+  telemetry_jsonl: string;
+  trajectory_out: string;
+  molnova_scene: string;
+  created_at_utc: string;
+}
+
+export interface RunBundleExportRequest {
+  engine: MdEngineKind;
+  title: string;
+  structure_gro: string;
+  topology_top: string;
+  mdp_file: string;
+  device: string;
+  temp_k: number;
+  pressure_bar: number;
+  nsteps: number;
+  dt_ps: number;
+  evap_z: number | null;
+  evap_every: number | null;
+  evap_templates: string[];
+  include_workflow: boolean;
+}
+
+export interface RunBundleSummary {
+  bundle_dir: string;
+  bundle_json_path: string;
+  workflow_json_path: string | null;
+  included_itps: string[];
+  bundle: DynamolRunBundle;
+}
+
+export interface DualEngineRunRequest {
+  engine: MdEngineKind;
+  executable: string;
+  gro: string;
+  top: string;
+  mdp: string;
+  deffnm: string;
+  is_em: boolean;
+  maxwarn: number | null;
+  device: string;
+  ntomp: number;
+  use_gpu_resident: boolean;
+  enable_cuda_graph: boolean;
+  evap_z: number | null;
+  evap_every: number | null;
+  evap_templates: string[];
+  use_workflow_json: string | null;
+  emit_telemetry_jsonl: boolean;
+}
+
+export interface MolnovaSceneRequest {
+  title: string;
+  structure_file: string;
+  trajectory_file: string | null;
+  topology_file: string | null;
+  donor_resname: string | null;
+  acceptor_resname: string | null;
+  guest_resname: string | null;
+  background: string;
+  dpi: number;
+}
+
+export interface MolnovaSceneV1 {
+  schema: string;
+  title: string;
+  preset: string;
+  background: string;
+  projection: string;
+  resolution: [number, number];
+  dpi: number;
+  lighting: {
+    style: string;
+    ao_samples: number;
+    ao_ambient: number;
+    ao_direct: number;
+    shadows: string;
+  };
+  inputs: {
+    structure: string;
+    trajectory?: string | null;
+    topology?: string | null;
+  };
+  layers: Array<{
+    selection: string;
+    style: string;
+    color_mode: string;
+    color: string;
+    material: string;
+    opacity: number;
+  }>;
+}
+
+export interface GpuDeviceSummary {
+  index: number;
+  name: string;
+  compute_cap: string;
+  vram_total_mib: number;
+  vram_used_mib: number;
+  temperature_c: number;
+  power_draw_w: number;
+  is_blackwell_sm120: boolean;
+}
+
+export interface HostHardwareAudit {
+  cpu_logical_threads: number;
+  recommended_single_job_ntomp: number;
+  gpus: GpuDeviceSummary[];
+  gmx_version_line: string | null;
+  gmx_cuda_targets: string | null;
+  gmx_has_plumed: boolean;
+  sm120_ptx_compatible: boolean | null;
+  alerts: string[];
+}
+
+export interface MdpPerfFinding {
+  code: string;
+  severity: "CRITICAL" | "WARNING" | "INFO";
+  key: string;
+  current_value: string;
+  recommended_value: string;
+  rationale: string;
+}
+
+export interface MdpAuditReport {
+  stage_detected: string;
+  estimated_speedup_range: string;
+  findings: MdpPerfFinding[];
+  patched_mdp: string;
+  recommended_mdrun_args: string[];
+  recommend_cuda_graph: boolean;
+}
+
+export interface BenchmarkSuitePlan {
+  steps_20ps: number;
+  tuned_mdp_filename: string;
+  tuned_mdp_content: string;
+  commands: CommandSpec[];
+}
+
+export interface DualConcurrencyPlan {
+  safe_to_run_dual: boolean;
+  vram_budget_mib: number;
+  projected_dual_vram_mib: number;
+  threads_per_job: number;
+  pinoffset_job_a: number;
+  pinoffset_job_b: number;
+  guard_reason: string;
+  job_a_command: CommandSpec;
+  job_b_command: CommandSpec;
+}
+
+export interface BinaryIntegrityReport {
+  file_path: string;
+  bytes_scanned: number;
+  crlf_pairs: number;
+  bare_lf_count: number;
+  corrupted_ascii_transfer: boolean;
+  summary: string;
+}
+
+export interface SmartResumePlan {
+  checkpoint_found: boolean;
+  checkpoint_file: string;
+  note: string;
+  command: CommandSpec;
+}
+
+export interface EquilibrationGateVerdict {
+  stage: string;
+  passed: boolean;
+  checks: string[];
+  blockers: string[];
+  summary: string;
+}
+
+export interface OpvWorkflowTemplate {
+  id: string;
+  title: string;
+  scenario: string;
+  engines_supported: string[];
+  stages: string[];
+  gate_criteria: string[];
+  downstream_deliverables: string[];
 }

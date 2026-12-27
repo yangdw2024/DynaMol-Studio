@@ -47,17 +47,20 @@ class FrontendContractTests(unittest.TestCase):
             encoding="utf-8"
         )
         for palette in (
+            "okabe_ito",
+            "classic_br",
             "opv_binary",
             "opv_ternary",
-            "okabe_ito",
             "nature_npg",
             "adv_mater",
             "jacs_acs",
             "science_aaas",
         ):
             self.assertIn(palette, chart_theme)
-        for preset in ("acs_bold", "nature_minimal", "transparent_ink", "dark_talk"):
+        for preset in ("acs_bold", "nature_minimal", "transparent_ink", "cn_thesis", "dark_talk"):
             self.assertIn(preset, chart_theme)
+        self.assertIn("ecofig.style.v1", chart_theme)
+        self.assertIn("buildEcofigStyleJson", chart_theme)
         self.assertIn("renderToSVGString", xvg_panel)
         self.assertIn("pixelRatio: 4", xvg_panel)
         self.assertIn("fontWeight: 700", xvg_panel)
@@ -114,7 +117,17 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("dangerouslySetInnerHTML", mcp_tab)
         import re
         tool_cards = re.findall(r'\{\s*name:\s*"([^"]+)",\s*desc:', mcp_tab)
-        self.assertEqual(len(tool_cards), 14, f"Expected 14 MCP tool cards, got {len(tool_cards)}: {tool_cards}")
+        self.assertEqual(len(tool_cards), 18, f"Expected 18 MCP tool cards, got {len(tool_cards)}: {tool_cards}")
+
+        eco_panel = (REPO_ROOT / "src" / "panels" / "DualEngineEcosystemPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("dynamol.run_bundle.v1", eco_panel)
+        self.assertIn("molnova.scene.v1", eco_panel)
+        self.assertIn("Equilibration Gatekeeper", eco_panel)
+
+        tuner_panel = (REPO_ROOT / "src" / "panels" / "HardwareTunerPanel.tsx").read_text(encoding="utf-8")
+        self.assertIn("sm_120", tuner_panel)
+        self.assertIn("pinoffset", tuner_panel)
+        self.assertIn("GMX_CUDA_GRAPH", tuner_panel)
 
     def test_backend_security_and_cross_platform_guards(self):
         text_rs = (REPO_ROOT / "crates" / "gmx-core" / "src" / "text.rs").read_text(encoding="utf-8")

@@ -393,6 +393,15 @@ async fn run(
         if let Some(dir) = &local_dir {
             command.current_dir(dir);
         }
+        for (k, v) in &spec.env {
+            if !k.is_empty()
+                && k.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !v.contains('\0')
+            {
+                command.env(k, v);
+            }
+        }
         #[cfg(windows)]
         command.creation_flags(0x08000000);
         let mut child = match command.spawn() {

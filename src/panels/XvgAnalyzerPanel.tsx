@@ -14,14 +14,18 @@ import { parseXvg, pickFile } from "../services/tauriBridge";
 import { FloatingPlotCard } from "../components/FloatingPlotCard";
 import {
   CHART_PRESETS,
+  PRINT_DIMENSIONS,
   PUBLICATION_FONT,
   SCIENTIFIC_PALETTES,
+  buildEcofigStyleJson,
   buildStatsCsv,
   buildStatsLatexTable,
   buildStatsWordThreeLineHtml,
+  parseEcofigStyleJson,
   triggerTextDownload,
   type ChartPresetId,
   type PaletteId,
+  type PrintSizeId,
 } from "../utils/chartTheme";
 
 interface LoadedXvg {
@@ -61,13 +65,17 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const [reverseX, setReverseX] = useState(false);
   const [reverseY, setReverseY] = useState(false);
   const [chartPreset, setChartPreset] = useState<ChartPresetId>("acs_bold");
-  const [paletteId, setPaletteId] = useState<PaletteId>("opv_binary");
+  const [paletteId, setPaletteId] = useState<PaletteId>("okabe_ito");
+  const [printSizeId, setPrintSizeId] = useState<PrintSizeId>("screen_auto");
   const [zoomRange, setZoomRange] = useState<[number, number]>([0, 100]);
   const [controlsOpen, setControlsOpen] = useState(false);
 
   const activeColors = SCIENTIFIC_PALETTES[paletteId].colors;
   const preset = CHART_PRESETS[chartPreset];
-  const xvgFiles = overview?.xvg_files ?? [];
+  const xvgFiles = useMemo(
+    () => [...(overview?.xvg_files ?? []), ...(overview?.csv_files ?? [])],
+    [overview?.xvg_files, overview?.csv_files]
+  );
 
   // Explicitly clear stale curves when switching workspace directory (Playbook Section 4)
   useEffect(() => {
@@ -333,26 +341,57 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const handleExportPng = () => {
     const chart = chartRef.current;
     if (!chart) return;
-    const url = chart.getDataURL({
-      type: "png",
-      pixelRatio: 4,
-      backgroundColor: preset.bg === "transparent" ? "rgba(0,0,0,0)" : preset.bg,
-    });
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `gromacs_publication_${chartPreset}_${Date.now()}.png`;
-    a.click();
-    onLog("system", `已导出 600 DPI PNG (${preset.label})`);
-  };
-
-  const handleExportSvg = () => {
-    if (loaded.length === 0) return;
+    const bgOut = preset.bg === "transparent" ? "rgba(0,0,0,0)" : preset.bg;
+    if (printSizeId === "screen_auto") {
+      const url = chart.getDataURL({
+        type: "png",
+        pixelRatio: 4,
+        backgroundColor: bgOut,
+      });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `gromacs_publication_${chartPreset}_${Date.now()}.png`;
+      a.click();
+      onLog("system", `已导出 600 DPI PNG (${preset.label})`);
+      return;
+    }
+    const dim = PRINT_DIMENSIONS[printSizeId];
     const container = document.createElement("div");
     container.style.position = "fixed";
     container.style.left = "-9999px";
     container.style.top = "-9999px";
-    container.style.width = "960px";
-    container.style.height = "580px";
+    container.style.width = `${Math.round(dim.widthIn * 96)}px`;
+    container.style.height = `${Math.round(dim.heightIn * 96)}px`;
+    document.body.appendChild(container);
+    let offChart: echarts.ECharts | null = null;
+    try {
+      offChart = echarts.init(container, undefined, { renderer: "canvas" });
+      offChart.setOption(buildChartOption(false), true);
+      const url = offChart.getDataURL({
+        type: "png",
+        pixelRatio: dim.dpi / 96,
+        backgroundColor: bgOut,
+      });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ecofig_${dim.widthIn}x${dim.heightIn}in_600dpi_${chartPreset}.png`;
+      a.click();
+      onLog("system", `已按 1:1 物理尺寸 (${dim.widthIn}×${dim.heightIn} in @ 600 DPI) 导出 PNG`);
+    } finally {
+      offChart?.dispose();
+      document.body.removeChild(container);
+    }
+  };
+
+  const handleExportSvg = () => {
+    if (loaded.length === 0) return;
+    const dim = PRINT_DIMENSIONS[printSizeId];
+    const container = document.createElement("div");
+    container.style.position = "fixed";
+    container.style.left = "-9999px";
+    container.style.top = "-9999px";
+    container.style.width = printSizeId === "screen_auto" ? "960px" : `${Math.round(dim.widthIn * 96)}px`;
+    container.style.height = printSizeId === "screen_auto" ? "580px" : `${Math.round(dim.heightIn * 96)}px`;
     document.body.appendChild(container);
     let svgChart: echarts.ECharts | null = null;
     try {
@@ -376,12 +415,49 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const handleBrowseXvg = async () => {
     const picked = await pickFile({
       initialPath: workDir,
-      filterName: "GROMACS XVG",
-      extensions: ["xvg"],
+      filterName: "GROMACS XVG / DynaMol OPV CSV",
+      extensions: ["xvg", "csv"],
     });
     if (picked) {
       await loadOneFile(picked, true);
     }
+  };
+
+  const handleExportEcofigJson = () => {
+    const json = buildEcofigStyleJson({
+      presetId: chartPreset,
+      paletteId,
+      printSizeId,
+      originBox,
+      showGrid,
+      smooth,
+    });
+    triggerTextDownload("ecofig.style.v1.json", json, "application/json;charset=utf-8");
+    onLog("system", "已导出 ecofig.style.v1 跨仓统一样式契约 JSON");
+  };
+
+  const handleImportEcofigJson = () => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        const cfg = parseEcofigStyleJson(text);
+        setChartPreset(cfg.presetId);
+        setPaletteId(cfg.paletteId);
+        setPrintSizeId(cfg.printSizeId);
+        setOriginBox(cfg.originBox);
+        setShowGrid(cfg.showGrid);
+        setSmooth(cfg.smooth);
+        onLog("system", `已导入 ecofig.style.v1 样式 (${cfg.presetId} / ${cfg.paletteId})`);
+      } catch (err) {
+        onLog("stderr", `解析 ecofig.style.v1 JSON 失败: ${err}`);
+      }
+    };
+    input.click();
   };
 
   return (
@@ -598,6 +674,29 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
                   {opt.label}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="gmx-label">1:1 物理印刷尺寸 (ecofig.style.v1)</label>
+            <select
+              value={printSizeId}
+              onChange={(e) => setPrintSizeId(e.target.value as PrintSizeId)}
+              className="gmx-select"
+            >
+              {(Object.keys(PRINT_DIMENSIONS) as PrintSizeId[]).map((sid) => (
+                <option key={sid} value={sid}>
+                  {PRINT_DIMENSIONS[sid].label}
+                </option>
+              ))}
+            </select>
+            <div className="flex flex-wrap gap-1.5 pt-1">
+              <button type="button" onClick={handleExportEcofigJson} className="gmx-btn gmx-btn-sm">
+                导出 ecofig.style.v1 JSON
+              </button>
+              <button type="button" onClick={handleImportEcofigJson} className="gmx-btn gmx-btn-sm">
+                导入样式 JSON
+              </button>
             </div>
           </div>
 

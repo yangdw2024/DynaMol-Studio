@@ -3,6 +3,14 @@
 All notable changes to **GROMACS Studio** are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-26
+
+### Added
+- **Dual-Engine Adapter & 8-Repo OPV Ecosystem Contracts (`crates/gmx-core/src/ecosystem.rs` + `src/panels/DualEngineEcosystemPanel.tsx`)**: Native `MdEngineAdapter` unifying `GROMACS (gmx)` and `DynaMol (dynamol CPU/CUDA)` without spinning up a separate DynaMol GUI repository; zero-drive-path `#include` validator and exporter/importer for `dynamol.run_bundle.v1` + `workflow.json`; dual-track solvent evaporation comparison (GROMACS multi-loop stop-and-delete vs. DynaMol `--evap-z` GPU-resident transactional evaporation `.dmtj`); incremental `telemetry.jsonl` streaming with live `VRAM` & `evap_count` metrics; portable `Cloud-Ops-Muse` unattended cloud GPU script generator; and one-click `molnova.scene.v1` 600 DPI Journal Glossy CPK + Tachyon AO handoff to `MolNova`.
+- **Hardware-Aware GPU AutoTuner, MDP Performance Doctor & Equilibration Gatekeeper (`crates/gmx-core/src/autotuner.rs` + `src/panels/HardwareTunerPanel.tsx`)**: Blackwell `sm_120` vs. `CUDA targets` PTX `#218` pre-flight check; static `.mdp` linter catching hidden CPU-GPU virial/velocity sync bottlenecks (`Parrinello-Rahman` `tau_p < 2.0` -> `nstpcouple=2`, `nstcomm < 100`, `nstlist < 100`, uncompressed `.trr` I/O floods, non-canonical `Berendsen`) with thermodynamically equivalent auto-patching and stage-aware EM vs. MD GPU flags; 20 ps micro-benchmark builder (`GMX_CUDA_GRAPH=1`); single-GPU `-pin on -pinoffset` dual-job concurrency planner (`< 80% VRAM` & `< 78°C` guards); binary `.xtc/.tpr/.edr/.dmtj` ASCII `CRLF` corruption detector; `.cpt`-existence-aware smart resume; Windows NVMe scratch staging script exporter; and stage-by-stage Physical Equilibration Gatekeeper (`Fmax`, `±5%` target temperature, `0 LINCS warnings`, volume stability) with 3 reproducible OPV workflow templates.
+- **Unified `ecofig.style.v1` Publication 2D Plotting & DynaMol CSV Support (`crates/gmx-core/src/xvg.rs` + `src/utils/chartTheme.ts` + `src/panels/XvgAnalyzerPanel.tsx`)**: Native loading of DynaMol `analyze`/`transport` CSVs ($\rho(z)$, $\pi$-$\pi$ $g(r)$, Herman $P_2$, ToF photocurrent, KPM-TLT mobility) with automatic scientific typography, `cn_thesis` & `classic_br` additions, `ecofig.style.v1` JSON import/export, and 1:1 physical print-scale export (`3.25 × 2.45 in` single-column & `6.50 × 4.20 in` full-width @ `600 DPI`).
+- **Expanded 18-Tool MCP Server (`crates/gmx-mcp`) & Headless Web Daemon (`gmx-studio-daemon`)**: Added `engine: "gromacs" | "dynamol"` across core MCP tools plus 4 new tools (`audit_and_tune_mdp`, `manage_dynamol_run_bundle`, `evaluate_stage_equilibration_gate`, `export_molnova_scene_bundle`), and added `gmx-studio-daemon` (`127.0.0.1:18430` + Bearer token gate) for headless Linux workstation / SSH port-forwarded browser deployment.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

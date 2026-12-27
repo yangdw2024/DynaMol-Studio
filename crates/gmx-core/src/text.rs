@@ -174,6 +174,51 @@ pub fn validate_gmx_executable_path(
     Ok(())
 }
 
+/// Unified allowlist validation for ecosystem engines (`gromacs`, `dynamol`, `molnova`).
+pub fn validate_engine_executable_path(
+    engine: &str,
+    exe_path: &str,
+    forbidden_dir: Option<&Path>,
+) -> Result<(), CoreError> {
+    let kind = engine.trim().to_ascii_lowercase();
+    if kind == "gromacs" || kind == "gmx" {
+        return validate_gmx_executable_path(exe_path, forbidden_dir);
+    }
+    let trimmed = exe_path.trim();
+    if trimmed.is_empty() {
+        return Err(CoreError::Validation(format!("{engine} 可执行文件路径不能为空")));
+    }
+    validate_cli_arg(trimmed, "外部引擎路径")?;
+    let p = Path::new(trimmed);
+    let base = p
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let allowed = match kind.as_str() {
+        "dynamol" => matches!(base.as_str(), "dynamol" | "dynamol.exe"),
+        "molnova" => matches!(base.as_str(), "molnova" | "molnova.exe"),
+        _ => false,
+    };
+    if !allowed {
+        return Err(CoreError::Validation(format!(
+            "外部引擎路径文件名不在白名单内: {base}（{engine} 仅允许同名二进制可执行文件）"
+        )));
+    }
+    if let Some(dir) = forbidden_dir {
+        if p.components().count() > 1 {
+            if let (Ok(canon_exe), Ok(canon_dir)) = (p.canonicalize(), dir.canonicalize()) {
+                if canon_exe.starts_with(&canon_dir) {
+                    return Err(CoreError::Validation(
+                        "安全拦截：禁止将外部引擎可执行文件指向工作目录内部".into(),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Read a text file with a strict byte cap and BOM-aware decoding.
 pub fn read_text_file_bounded(path: &Path, max_bytes: u64) -> Result<String, CoreError> {
     validate_fs_path(path)?;
@@ -223,21 +268,53 @@ pub struct EnvironmentProbe {
     pub arch: String,
     pub cpu_threads: usize,
     pub detected_gmx: Option<String>,
+    #[serde(default)]
+    pub detected_dynamol: Option<String>,
+    #[serde(default)]
+    pub detected_molnova: Option<String>,
     pub wsl_distros: Vec<String>,
     pub ssh_hosts: Vec<String>,
 }
 
-/// Dynamically detect CPU parallelism, `gmx` on PATH, WSL distros, and SSH config hosts.
+fn find_env_or_path_binary(env_var: &str, names: &[&str]) -> Option<String> {
+    if let Some(val) = std::env::var_os(env_var) {
+        let p = PathBuf::from(val);
+        if p.is_file() {
+            return Some(p.display().to_string());
+        }
+    }
+    find_executable_in_path(names).map(|p| p.display().to_string())
+}
+
+/// Dynamically detect CPU parallelism, `gmx`/`dynamol`/`molnova` on PATH, WSL distros, and SSH config hosts.
 pub fn probe_environment() -> EnvironmentProbe {
     let cpu_threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
-    let detected_gmx = find_executable_in_path(if cfg!(windows) {
-        &["gmx.exe", "gmx"]
-    } else {
-        &["gmx", "gmx_mpi", "gmx_d"]
-    })
-    .map(|p| p.display().to_string());
+    let detected_gmx = find_env_or_path_binary(
+        "GMX_BIN",
+        if cfg!(windows) {
+            &["gmx.exe", "gmx"]
+        } else {
+            &["gmx", "gmx_mpi", "gmx_d"]
+        },
+    );
+    let detected_dynamol = find_env_or_path_binary(
+        "DYNAMOL_BIN",
+        if cfg!(windows) {
+            &["dynamol.exe", "dynamol"]
+        } else {
+            &["dynamol"]
+        },
+    );
+    let detected_molnova = find_env_or_path_binary(
+        "MOLNOVA_BIN",
+        if cfg!(windows) {
+            &["molnova.exe", "molnova"]
+        } else {
+            &["molnova"]
+        },
+    );
 
     let wsl_distros = detect_wsl_distros();
     let ssh_hosts = parse_ssh_config_hosts();
@@ -247,6 +324,8 @@ pub fn probe_environment() -> EnvironmentProbe {
         arch: std::env::consts::ARCH.to_string(),
         cpu_threads,
         detected_gmx,
+        detected_dynamol,
+        detected_molnova,
         wsl_distros,
         ssh_hosts,
     }

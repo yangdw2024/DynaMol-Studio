@@ -7,7 +7,7 @@
 
 [English](README.md) | [中文说明](README_ZH.md) | [完整使用说明书](docs/USER_MANUAL.md) | [验证与科学边界](docs/VALIDATION.md)
 
-**GROMACS Studio** 是下一代分子动力学科研工作台与官方 Rust MCP 服务器（`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`），对齐 **WaveCraft 工程与 UI/UX 生态规范**，提供 `-maxwarn 0` 安全审计、出版级 2D/3D 可视化与 AI Agent 自动化能力。
+**GROMACS Studio** 是下一代 `GROMACS + DynaMol` 双引擎分子动力学科研工作台、GPU 硬件自动调优中心、无头服务器守护进程（`gmx-studio-daemon`）与官方 18 工具 Rust MCP 服务器（`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`），全面打通 8 仓库有机光电（OPV/OSC）计算生态契约（`dynamol.run_bundle.v1`、`telemetry.jsonl`、`ecofig.style.v1` 与 `molnova.scene.v1`）。
 
 > **科学诚实声明**：进程退出码 `0` 仅表示外部命令运行结束，不代表力场、系综或平衡判据已通过科学验证；请务必核查 `.gro`、`md.log` 与收敛指标。
 

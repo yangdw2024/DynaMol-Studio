@@ -1,14 +1,29 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AiCliBridgeInfo,
+  BenchmarkSuitePlan,
+  BinaryIntegrityReport,
   CommandSpec,
+  DualConcurrencyPlan,
+  DualEngineRunRequest,
+  DynamolRunBundle,
+  EquilibrationGateVerdict,
   ExecutionTarget,
   GroPreview,
+  HostHardwareAudit,
+  MdEngineKind,
   MdPipelineConfig,
+  MdpAuditReport,
   MdTelemetrySnapshot,
   MmpbsaConfig,
+  MolnovaSceneRequest,
+  MolnovaSceneV1,
+  OpvWorkflowTemplate,
+  RunBundleExportRequest,
+  RunBundleSummary,
   SchedulerKind,
   SlurmJobConfig,
+  SmartResumePlan,
   SolventDeleteResult,
   SolventDeleteStrategy,
   SshProfile,
@@ -22,22 +37,68 @@ export function isTauriRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
+let cachedDaemonAvailable: boolean | null = null;
+
+async function isHeadlessDaemonAvailable(): Promise<boolean> {
+  if (isTauriRuntime() || typeof window === "undefined") return false;
+  if (cachedDaemonAvailable !== null) return cachedDaemonAvailable;
+  try {
+    const res = await fetch("/api/health", { method: "GET" });
+    if (!res.ok) {
+      cachedDaemonAvailable = false;
+      return false;
+    }
+    const json = (await res.json()) as { ok?: boolean; mode?: string };
+    cachedDaemonAvailable = Boolean(json.ok && json.mode === "headless_daemon");
+    return cachedDaemonAvailable;
+  } catch {
+    cachedDaemonAvailable = false;
+    return false;
+  }
+}
+
+async function invokeDaemonRpc<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+  const token = typeof localStorage !== "undefined" ? localStorage.getItem("gmx_studio_daemon_token") : null;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const res = await fetch("/api/invoke", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ cmd, args }),
+  });
+  const payload = (await res.json()) as { ok?: boolean; data?: T; error?: string };
+  if (!res.ok || !payload.ok) {
+    throw new Error(payload.error || `Headless daemon RPC failed (${res.status})`);
+  }
+  return payload.data as T;
+}
+
 export async function inspectWorkspace(workspaceDir: string): Promise<WorkspaceOverview> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<WorkspaceOverview>("inspect_workspace", { workspaceDir });
+    }
     return {
       workspace_dir: workspaceDir,
       exists: true,
       pdb_files: ["protein.pdb"],
       gro_files: ["processed.gro", "newbox.gro", "solv.gro", "ions.gro", "em.gro", "nvt.gro", "npt.gro", "md.gro"],
-      top_files: ["topol.top"],
-      itp_files: ["posre.itp"],
+      top_files: ["topol.top", "system.top"],
+      itp_files: ["posre.itp", "pm6_resp.itp", "btp_resp.itp"],
       mdp_files: ["ions.mdp", "em.mdp", "nvt.mdp", "npt.mdp", "md.mdp"],
       tpr_files: ["em.tpr", "nvt.tpr", "npt.tpr", "md.tpr"],
       xtc_files: ["md.xtc", "md_center.xtc"],
+      dmtj_files: ["outputs/evap_film.dmtj"],
       edr_files: ["em.edr", "nvt.edr", "npt.edr", "md.edr"],
       ndx_files: ["index.ndx"],
       xvg_files: ["potential.xvg", "temperature.xvg", "rmsd.xvg", "gyrate.xvg"],
+      csv_files: ["analysis_csv/rho_z.csv", "analysis_csv/rdf_pipi.csv", "transport_csv/kpm_tlt_mobility.csv"],
+      jsonl_files: ["outputs/telemetry.jsonl"],
       log_files: ["em.log", "md.log"],
+      has_run_bundle: true,
+      has_molnova_scene: true,
       next_sa_loop: 1,
       last_completed_sa_loop: null,
     };
@@ -348,17 +409,24 @@ export interface EnvironmentProbe {
   arch: string;
   cpu_threads: number;
   detected_gmx: string | null;
+  detected_dynamol?: string | null;
+  detected_molnova?: string | null;
   wsl_distros: string[];
   ssh_hosts: string[];
 }
 
 export async function probeEnvironment(): Promise<EnvironmentProbe> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<EnvironmentProbe>("probe_environment_cmd");
+    }
     return {
       os: "browser",
       arch: "web",
       cpu_threads: typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 1 : 1,
       detected_gmx: null,
+      detected_dynamol: null,
+      detected_molnova: null,
       wsl_distros: [],
       ssh_hosts: [],
     };
@@ -750,5 +818,514 @@ export async function runOpenAiCompatibleChat(params: {
     model: params.model,
     prompt: params.prompt,
     timeoutSecs: params.timeoutSecs ?? 90,
+  });
+}
+
+// ── Phase D: Dual-Engine Ecosystem & GPU Hardware AutoTuner Bridge ─────────
+
+export async function probeHostHardware(gmxBin?: string): Promise<HostHardwareAudit> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<HostHardwareAudit>("probe_host_hardware_cmd", { gmxBin: gmxBin ?? null });
+    }
+    const threads = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 16 : 16;
+    return {
+      cpu_logical_threads: threads,
+      recommended_single_job_ntomp: Math.min(8, Math.max(4, Math.floor(threads / 2))),
+      gpus: [
+        {
+          index: 0,
+          name: "NVIDIA GeForce RTX 5060 Ti (浏览器预览示例)",
+          compute_cap: "12.0",
+          vram_total_mib: 8192,
+          vram_used_mib: 1420,
+          temperature_c: 54.0,
+          power_draw_w: 62.5,
+          is_blackwell_sm120: true,
+        },
+      ],
+      gmx_version_line: "GROMACS version: 2026.3-AVX512-CUDA-sm120 (Preview)",
+      gmx_cuda_targets: "CUDA targets: 89;90;120",
+      gmx_has_plumed: true,
+      sm120_ptx_compatible: true,
+      alerts: [],
+    };
+  }
+  return invoke("probe_host_hardware_cmd", { gmxBin: gmxBin ?? null });
+}
+
+export async function lintAndTuneMdp(
+  mdpText: string,
+  cpuThreads = 16,
+  hasGpu = true
+): Promise<MdpAuditReport> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<MdpAuditReport>("lint_and_tune_mdp_cmd", { mdpText, cpuThreads, hasGpu });
+    }
+    const hasSmallTauP = /tau[-_]p\s*=\s*0\.[0-9]+/i.test(mdpText);
+    const findings: MdpAuditReport["findings"] = hasSmallTauP
+      ? [
+          {
+            code: "HIGH_FREQ_PCOUPLE_CPU_GPU_SYNC",
+            severity: "CRITICAL",
+            key: "tau_p",
+            current_value: "0.5",
+            recommended_value: "2.0",
+            rationale:
+              "tau_p < 2.0 ps 会导致 nstpcouple=2 高频 CPU-GPU 维里同步，调至 2.0 ps 热力学等价且提速 1.5x–2.2x。",
+          },
+        ]
+      : [];
+    const patched = mdpText.replace(/tau([-_])p\s*=\s*0\.[0-9]+/gi, "tau$1p = 2.0 ; [AutoTuner]");
+    return {
+      stage_detected: "npt",
+      estimated_speedup_range: findings.length > 0 ? "1.55x – 2.25x" : "1.0x (已处于最优区间)",
+      findings,
+      patched_mdp: patched,
+      recommended_mdrun_args: [
+        "-ntmpi",
+        "1",
+        "-ntomp",
+        "8",
+        "-pin",
+        "on",
+        "-gpu_id",
+        "0",
+        "-nb",
+        "gpu",
+        "-pme",
+        "gpu",
+        "-bonded",
+        "gpu",
+        "-update",
+        "gpu",
+      ],
+      recommend_cuda_graph: hasGpu,
+    };
+  }
+  return invoke("lint_and_tune_mdp_cmd", { mdpText, cpuThreads, hasGpu });
+}
+
+export async function build20psBenchmark(params: {
+  gmxBin: string;
+  mdpText: string;
+  groFile: string;
+  topFile: string;
+  dtPs: number;
+  cpuThreads: number;
+  workDir?: string;
+}): Promise<BenchmarkSuitePlan> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<BenchmarkSuitePlan>("build_20ps_benchmark_cmd", params);
+    }
+    const steps = Math.round(20.0 / Math.max(params.dtPs, 0.001));
+    return {
+      steps_20ps: steps,
+      tuned_mdp_filename: "bench_20ps_tuned.mdp",
+      tuned_mdp_content: params.mdpText,
+      commands: [
+        {
+          program: params.gmxBin,
+          args: ["grompp", "-f", "bench_20ps_tuned.mdp", "-c", params.groFile, "-p", params.topFile, "-o", "bench_tuned.tpr", "-maxwarn", "0"],
+          stdin: null,
+          description: "20ps 基准编译 (Sync-Tuned MDP)",
+        },
+        {
+          program: params.gmxBin,
+          args: ["mdrun", "-s", "bench_tuned.tpr", "-deffnm", "bench_C_cudagraph", "-nsteps", String(steps), "-ntmpi", "1", "-ntomp", "8", "-pin", "on", "-nb", "gpu", "-pme", "gpu", "-bonded", "gpu", "-update", "gpu"],
+          stdin: null,
+          description: "Case C: 20ps Sync-Tuned + GMX_CUDA_GRAPH=1 基准",
+          env: [["GMX_CUDA_GRAPH", "1"]],
+        },
+      ],
+    };
+  }
+  return invoke("build_20ps_benchmark_cmd", {
+    ...params,
+    workDir: params.workDir ?? null,
+  });
+}
+
+export async function planDualGpuConcurrency(params: {
+  gmxBin: string;
+  deffnmA: string;
+  deffnmB: string;
+  cpuThreads: number;
+  totalVramMib: number;
+  singleJobVramMib: number;
+  gpuTempC: number;
+  workDir?: string;
+}): Promise<DualConcurrencyPlan> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<DualConcurrencyPlan>("plan_dual_gpu_concurrency_cmd", params);
+    }
+    const budget = Math.floor(params.totalVramMib * 0.8);
+    const dual = params.singleJobVramMib * 2;
+    const half = Math.max(1, Math.floor(params.cpuThreads / 2));
+    const safe = dual <= budget && params.gpuTempC < 78.0 && params.cpuThreads >= 4;
+    return {
+      safe_to_run_dual: safe,
+      vram_budget_mib: budget,
+      projected_dual_vram_mib: dual,
+      threads_per_job: half,
+      pinoffset_job_a: 0,
+      pinoffset_job_b: half,
+      guard_reason: safe
+        ? `通过显存与温控护栏 (${dual}/${budget} MiB)，物理核隔离 [0..${half - 1}] 与 [${half}..${half * 2 - 1}]。`
+        : `超出安全护栏 (${dual}/${budget} MiB 或温度 >= 78°C)，建议单作业独占运行。`,
+      job_a_command: {
+        program: params.gmxBin,
+        args: ["mdrun", "-deffnm", params.deffnmA, "-ntmpi", "1", "-ntomp", String(half), "-pin", "on", "-pinoffset", "0", "-gpu_id", "0", "-nb", "gpu", "-pme", "gpu", "-bonded", "gpu", "-update", "gpu"],
+        stdin: null,
+        description: "单卡双并发 Job A (pinoffset=0)",
+        env: [["GMX_CUDA_GRAPH", "1"]],
+      },
+      job_b_command: {
+        program: params.gmxBin,
+        args: ["mdrun", "-deffnm", params.deffnmB, "-ntmpi", "1", "-ntomp", String(half), "-pin", "on", "-pinoffset", String(half), "-gpu_id", "0", "-nb", "gpu", "-pme", "gpu", "-bonded", "gpu", "-update", "gpu"],
+        stdin: null,
+        description: `单卡双并发 Job B (pinoffset=${half})`,
+        env: [["GMX_CUDA_GRAPH", "1"]],
+      },
+    };
+  }
+  return invoke("plan_dual_gpu_concurrency_cmd", {
+    ...params,
+    workDir: params.workDir ?? null,
+  });
+}
+
+export async function checkBinaryIntegrity(filePath: string): Promise<BinaryIntegrityReport> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<BinaryIntegrityReport>("check_binary_integrity_cmd", { filePath });
+    }
+    return {
+      file_path: filePath,
+      bytes_scanned: 1048576,
+      crlf_pairs: 2,
+      bare_lf_count: 4110,
+      corrupted_ascii_transfer: false,
+      summary: "二进制字节完整性检查通过（浏览器预览示例）。",
+    };
+  }
+  return invoke("check_binary_integrity_cmd", { filePath });
+}
+
+export async function buildSmartResume(params: {
+  workDir: string;
+  deffnm: string;
+  engine: MdEngineKind;
+  exePath: string;
+  groFile?: string;
+  topFile?: string;
+}): Promise<SmartResumePlan> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<SmartResumePlan>("build_smart_resume_cmd", params);
+    }
+    return {
+      checkpoint_found: true,
+      checkpoint_file: `${params.deffnm}.cpt`,
+      note: "已确认检查点存在，动态挂载续跑参数（预览示例）。",
+      command: {
+        program: params.exePath,
+        args:
+          params.engine === "dynamol"
+            ? ["resume", "--gro", params.groFile || "frame.gro", "--top", params.topFile || "system.top", "--checkpoint-in", `${params.deffnm}.cpt`, "--device", "cuda", "--fast"]
+            : ["mdrun", "-deffnm", params.deffnm, "-cpi", `${params.deffnm}.cpt`, "-append"],
+        stdin: null,
+        description: `${params.engine} 智能安全续跑 (${params.deffnm})`,
+      },
+    };
+  }
+  return invoke("build_smart_resume_cmd", {
+    ...params,
+    groFile: params.groFile ?? null,
+    topFile: params.topFile ?? null,
+  });
+}
+
+export async function buildScratchStagingScript(params: {
+  jobName: string;
+  deffnm: string;
+  gmxBin: string;
+}): Promise<string> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("build_scratch_staging_script_cmd", params);
+    }
+    return `# NVMe Scratch Staging Preview (${params.jobName})\n& '${params.gmxBin}' mdrun -deffnm '${params.deffnm}' -pin on\n`;
+  }
+  return invoke("build_scratch_staging_script_cmd", params);
+}
+
+export async function evaluateEquilibrationGate(params: {
+  stage: string;
+  logPath: string;
+  targetTempK: number;
+  maxFmax: number;
+}): Promise<EquilibrationGateVerdict> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<EquilibrationGateVerdict>("evaluate_equilibration_gate_cmd", params);
+    }
+    return {
+      stage: params.stage,
+      passed: true,
+      checks: [
+        "数值有限性检查通过 (0 NaN/Inf)",
+        "键约束稳定性通过 (0 LINCS warnings)",
+        `热力学平衡判据满足 (目标 ${params.targetTempK} K ± 5%，浏览器预览示例)`,
+      ],
+      blockers: [],
+      summary: `阶段 [${params.stage}] 物理平衡门禁通过（示例预览模式）。`,
+    };
+  }
+  return invoke("evaluate_equilibration_gate_cmd", params);
+}
+
+export async function listOpvWorkflowTemplates(): Promise<OpvWorkflowTemplate[]> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<OpvWorkflowTemplate[]>("list_opv_workflow_templates_cmd");
+    }
+    return [
+      {
+        id: "opv_spincoat_evap",
+        title: "OPV 二元/三元共混旋涂溶剂挥发与热退火成膜",
+        scenario: "给体:受体:第三组分在 CF/CB/CN 溶剂中的气液界面挥发浓缩与热退火结晶",
+        engines_supported: ["dynamol (--evap-z 单次驻留事务蒸发)", "gromacs (多轮 Z 轴空间删溶剂 SA)"],
+        stages: ["1. EM 消碰", "2. NVT 300 K 预热", "3. 半各向同性 NPT 平衡", "4. 动态溶剂挥发", "5. 热退火成膜"],
+        gate_criteria: ["Fmax <= 1000 kJ/(mol·nm)", "温度偏差 <= ±5% 且 0 LINCS warnings"],
+        downstream_deliverables: ["ecofig.style.v1: ρ(z) / g(r) / Herman P₂", "molnova.scene.v1: 600 DPI 3D 形貌图"],
+      },
+      {
+        id: "opv_dimer_pmf",
+        title: "给受体 π-π 二聚体解离自由能曲线 (Umbrella + WHAM)",
+        scenario: "定量表征 D-A / A-A / D-Guest 结合自由能 ΔG",
+        engines_supported: ["gromacs (pull + wham)", "dynamol (--umbrella + wham/mbar)"],
+        stages: ["1. 复合物平衡", "2. 牵引生成窗口", "3. 多窗口伞形采样", "4. WHAM / MBAR 重建 PMF"],
+        gate_criteria: ["相邻窗口重叠度 >= 15%", "Bootstrap 误差 <= 1.0 kJ/mol"],
+        downstream_deliverables: ["ecofig.style.v1: PMF ΔG(r) 矢量图 + LaTeX 三线表"],
+      },
+      {
+        id: "opv_multiscale_transport",
+        title: "薄膜形貌 → CalChem Vij → DynaMol KPM-TLT 电荷输运闭环",
+        scenario: "打通 MolForge → CalChem → DynaMol → MolNova 跨尺度迁移率预测",
+        engines_supported: ["dynamol (analyze + transport)"],
+        stages: ["1. 干膜抽帧提取 π-π 对", "2. CalChem opv-params 计算 Vij/λ", "3. DynaMol transport (KPM-TLT / ToF)", "4. MolNova 3D 渗流通道渲染"],
+        gate_criteria: ["相纯度无单调漂移", "opv.qc_couplings.v1 覆盖率 >= 95%"],
+        downstream_deliverables: ["ecofig.style.v1: μ(E) 与 ToF 光电流图", "molnova.scene.v1: 渗流网络 600 DPI 大图"],
+      },
+    ];
+  }
+  return invoke("list_opv_workflow_templates_cmd");
+}
+
+export async function exportRunBundle(
+  workDir: string,
+  req: RunBundleExportRequest
+): Promise<RunBundleSummary> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<RunBundleSummary>("export_run_bundle_cmd", { workDir, req });
+    }
+    const bundle: DynamolRunBundle = {
+      schema: "dynamol.run_bundle.v1",
+      engine: req.engine,
+      title: req.title,
+      structure_gro: req.structure_gro,
+      topology_top: req.topology_top,
+      itp_dir: "itp",
+      mdp_file: req.mdp_file,
+      workflow_file: req.include_workflow ? "workflow.json" : null,
+      telemetry_jsonl: "outputs/telemetry.jsonl",
+      trajectory_out: req.evap_z !== null ? "outputs/traj.dmtj" : "outputs/traj.xtc",
+      molnova_scene: "outputs/molnova_scene.json",
+      created_at_utc: new Date().toISOString(),
+    };
+    return {
+      bundle_dir: workDir,
+      bundle_json_path: `${workDir}/bundle.json`,
+      workflow_json_path: req.include_workflow ? `${workDir}/workflow.json` : null,
+      included_itps: ["itp/pm6_resp.itp", "itp/btp_resp.itp"],
+      bundle,
+    };
+  }
+  return invoke("export_run_bundle_cmd", { workDir, req });
+}
+
+export async function inspectRunBundle(workDir: string): Promise<DynamolRunBundle | null> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<DynamolRunBundle | null>("inspect_run_bundle_cmd", { workDir });
+    }
+    return null;
+  }
+  return invoke("inspect_run_bundle_cmd", { workDir });
+}
+
+export async function buildDualEngineMdCommands(
+  req: DualEngineRunRequest,
+  workDir?: string
+): Promise<CommandSpec[]> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec[]>("build_dual_engine_md_cmd", { req, workDir: workDir ?? null });
+    }
+    if (req.engine === "dynamol") {
+      const args = ["run", "--gro", req.gro, "--top", req.top, "--mdp", req.mdp, "--device", req.device, "--fast"];
+      if (req.evap_z !== null) {
+        args.push("--3dc", "--z-walls", "--evap-z", String(req.evap_z));
+      }
+      if (req.emit_telemetry_jsonl) {
+        args.push("--telemetry-jsonl", "outputs/telemetry.jsonl");
+      }
+      return [{ program: req.executable, args, stdin: null, description: `DynaMol 模拟 (${req.deffnm})` }];
+    }
+    return [
+      {
+        program: req.executable,
+        args: ["grompp", "-f", req.mdp, "-c", req.gro, "-p", req.top, "-o", `${req.deffnm}.tpr`, "-maxwarn", String(req.maxwarn ?? 0)],
+        stdin: null,
+        description: `GROMACS grompp (${req.deffnm}.tpr)`,
+      },
+      {
+        program: req.executable,
+        args: ["mdrun", "-deffnm", req.deffnm, "-ntmpi", "1", "-ntomp", String(req.ntomp), "-pin", "on"],
+        stdin: null,
+        description: `GROMACS mdrun (${req.deffnm})`,
+      },
+    ];
+  }
+  return invoke("build_dual_engine_md_cmd", { req, workDir: workDir ?? null });
+}
+
+export async function buildDynamolAnalysis(params: {
+  exe: string;
+  task: "opv_analyze" | "opv_transport";
+  trajFile: string;
+  topFile: string;
+  csvOutDir: string;
+  kmcMode?: string;
+  couplingJson?: string;
+  workDir: string;
+}): Promise<CommandSpec> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec>("build_dynamol_analysis_cmd", params);
+    }
+    return {
+      program: params.exe,
+      args:
+        params.task === "opv_transport"
+          ? ["transport", params.trajFile, "--top", params.topFile, "--kmc-mode", params.kmcMode || "all", "--csv-dir", params.csvOutDir]
+          : ["analyze", params.trajFile, "--top", params.topFile, "--eq-skip", "0.2", "--csv-dir", params.csvOutDir],
+      stdin: null,
+      description: `DynaMol ${params.task} → ${params.csvOutDir}`,
+    };
+  }
+  return invoke("build_dynamol_analysis_cmd", {
+    ...params,
+    kmcMode: params.kmcMode ?? null,
+    couplingJson: params.couplingJson ?? null,
+  });
+}
+
+export async function buildCloudMuseScript(params: {
+  jobName: string;
+  gpuTier: string;
+  commands: CommandSpec[];
+}): Promise<string> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("build_cloud_muse_script_cmd", params);
+    }
+    return `#!/usr/bin/env bash\n# Cloud-Ops-Muse (${params.gpuTier})\nset -euo pipefail\n` + params.commands.map((c) => `${c.program} ${c.args.join(" ")}`).join("\n") + "\n";
+  }
+  return invoke("build_cloud_muse_script_cmd", params);
+}
+
+export async function exportMolnovaScene(
+  workDir: string,
+  req: MolnovaSceneRequest
+): Promise<{ scene_path: string; scene: MolnovaSceneV1 }> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<{ scene_path: string; scene: MolnovaSceneV1 }>("export_molnova_scene_cmd", { workDir, req });
+    }
+    return {
+      scene_path: `${workDir}/outputs/molnova_scene.json`,
+      scene: {
+        schema: "molnova.scene.v1",
+        title: req.title,
+        preset: "journal-glossy-cpk",
+        background: req.background,
+        projection: "orthographic",
+        resolution: [3840, 2160],
+        dpi: req.dpi,
+        lighting: {
+          style: "ao-glossy-tachyon",
+          ao_samples: 32,
+          ao_ambient: 0.8,
+          ao_direct: 0.42,
+          shadows: "soft",
+        },
+        inputs: {
+          structure: req.structure_file,
+          trajectory: req.trajectory_file,
+          topology: req.topology_file,
+        },
+        layers: [
+          {
+            selection: `resname ${req.donor_resname || "PM6"}`,
+            style: "licorice",
+            color_mode: "uniform",
+            color: "#0072B2",
+            material: "ao_chalky",
+            opacity: 0.88,
+          },
+          {
+            selection: `resname ${req.acceptor_resname || "BTP"}`,
+            style: "cpk_ball_stick",
+            color_mode: "uniform",
+            color: "#D55E00",
+            material: "ao_chalky",
+            opacity: 1.0,
+          },
+        ],
+      },
+    };
+  }
+  return invoke("export_molnova_scene_cmd", { workDir, req });
+}
+
+export async function buildMolnovaRenderCommand(params: {
+  molnovaBin: string;
+  sceneRelPath: string;
+  headlessOutPng: string | null;
+  workDir?: string;
+  dpi: number;
+}): Promise<CommandSpec> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec>("build_molnova_render_cmd", params);
+    }
+    return {
+      program: params.molnovaBin,
+      args: params.headlessOutPng
+        ? ["render", params.sceneRelPath, "--out", params.headlessOutPng, "--dpi", String(params.dpi)]
+        : [params.sceneRelPath],
+      stdin: null,
+      description: "MolNova 600 DPI 顶刊 3D 渲染",
+    };
+  }
+  return invoke("build_molnova_render_cmd", {
+    ...params,
+    workDir: params.workDir ?? null,
   });
 }

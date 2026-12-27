@@ -17,9 +17,11 @@ import {
   Activity,
   Box,
   Columns,
+  Cpu,
   ExternalLink,
   FileCode2,
   FolderOpen,
+  Gauge,
   LayoutGrid,
   LineChart,
   Maximize2,
@@ -65,6 +67,8 @@ import { XvgAnalyzerPanel } from "./panels/XvgAnalyzerPanel";
 import { CodeEditorPanel } from "./panels/CodeEditorPanel";
 import { TerminalJobsPanel } from "./panels/TerminalJobsPanel";
 import { GmxOmniCommandPanel } from "./panels/GmxOmniCommandPanel";
+import { DualEngineEcosystemPanel } from "./panels/DualEngineEcosystemPanel";
+import { HardwareTunerPanel } from "./panels/HardwareTunerPanel";
 import { WorkspaceFolderModal } from "./components/WorkspaceFolderModal";
 import {
   DEFAULT_FONT_SIZE,
@@ -82,6 +86,8 @@ type PresetId = "simulation" | "viewer3d" | "analysis" | "split";
 type PanelId =
   | "explorer"
   | "md"
+  | "ecosystem"
+  | "tuner"
   | "viewer3d"
   | "xvg"
   | "editor"
@@ -97,9 +103,11 @@ type PanelId =
 
 const PANEL_CATALOG: Record<PanelId, { title: string; component: PanelId }> = {
   explorer: { title: "工作区文件", component: "explorer" },
+  ecosystem: { title: "双引擎 · OPV 联动", component: "ecosystem" },
+  tuner: { title: "GPU 调优 · MDP 医生", component: "tuner" },
   md: { title: "MD 12 步流程", component: "md" },
   viewer3d: { title: "3D 分子视口", component: "viewer3d" },
-  xvg: { title: "XVG 绘图分析", component: "xvg" },
+  xvg: { title: "XVG / CSV 出版绘图", component: "xvg" },
   editor: { title: "MDP / 代码编辑器", component: "editor" },
   omni: { title: "GROMACS 全命令库 (90+)", component: "omni" },
   structure: { title: "结构与拓扑工具", component: "structure" },
@@ -265,6 +273,35 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
       />
     );
   },
+  ecosystem: () => {
+    const s = useStudio();
+    return (
+      <DualEngineEcosystemPanel
+        workDir={s.workDir}
+        overview={s.overview}
+        targetBadge={s.targetBadge}
+        onDryRun={s.handleDryRun}
+        onExecuteCommands={s.handleExecuteCommands}
+        onOpenXvg={s.openXvgInCanvas}
+        onRefreshWorkspace={s.refreshWorkspace}
+        onLog={s.appendLog}
+      />
+    );
+  },
+  tuner: () => {
+    const s = useStudio();
+    return (
+      <HardwareTunerPanel
+        workDir={s.workDir}
+        overview={s.overview}
+        onDryRun={s.handleDryRun}
+        onExecuteCommands={s.handleExecuteCommands}
+        onOpenEditorFile={s.openFileInEditor}
+        onRefreshWorkspace={s.refreshWorkspace}
+        onLog={s.appendLog}
+      />
+    );
+  },
   viewer3d: () => {
     const s = useStudio();
     return (
@@ -426,7 +463,9 @@ function applyPresetLayout(api: DockviewApi, preset: PresetId) {
     });
 
   if (preset === "simulation") {
-    const main = add("md");
+    const main = add("ecosystem");
+    add("tuner", { referencePanel: main });
+    add("md", { referencePanel: main });
     add("omni", { referencePanel: main });
     add("structure", { referencePanel: main });
     add("trajectory", { referencePanel: main });
@@ -434,6 +473,7 @@ function applyPresetLayout(api: DockviewApi, preset: PresetId) {
     add("editor", { referencePanel: main });
     add("viewer3d", { referencePanel: main });
     add("xvg", { referencePanel: main });
+    add("mcp", { referencePanel: main });
     main.api.setActive();
 
     const explorer = add("explorer", { referencePanel: main, direction: "left" });
@@ -908,8 +948,28 @@ export const App: React.FC = () => {
             })}
           </div>
 
-          {/* Right: Add Panel Menu, Pop-out 3D, Channel, 3-Theme Switcher */}
+          {/* Right: Dual-Engine, GPU Tuner, Omni Commands, Add Panel Menu, Pop-out 3D, Channel, Theme */}
           <div className="flex items-center gap-1.5 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() => openOrFocusPanel("ecosystem")}
+              title="打开 GROMACS + DynaMol 双引擎与 8 仓库生态联动中枢"
+              className="gmx-btn gmx-btn-sm inline-flex"
+            >
+              <Cpu className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+              双引擎联动
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openOrFocusPanel("tuner")}
+              title="打开 GPU 硬件预检 (sm_120)、MDP 隐形同步医生与单卡双并发调优器"
+              className="gmx-btn gmx-btn-sm hidden md:inline-flex"
+            >
+              <Gauge className="w-3.5 h-3.5" style={{ color: "var(--ok)" }} />
+              GPU 调优
+            </button>
+
             <button
               type="button"
               onClick={() => openOrFocusPanel("omni")}

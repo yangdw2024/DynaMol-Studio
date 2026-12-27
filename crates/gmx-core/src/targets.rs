@@ -10,7 +10,8 @@ use crate::CoreError;
 
 /// Strict extension allowlist for remote artifact pull and local safe writes.
 pub const ALLOWED_ARTIFACT_EXTENSIONS: &[&str] = &[
-    ".xvg", ".gro", ".pdb", ".log", ".edr", ".top", ".itp", ".mdp", ".json",
+    ".xvg", ".gro", ".pdb", ".log", ".edr", ".top", ".itp", ".mdp", ".json", ".jsonl", ".csv",
+    ".dmtj", ".cub",
 ];
 
 /// Non-sensitive SSH cluster profile metadata (NEVER stores passwords or private key contents).

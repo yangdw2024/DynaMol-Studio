@@ -1,12 +1,23 @@
 use std::path::Path;
 
 use gmx_core::{
+    autotuner::{
+        check_binary_trajectory_integrity, evaluate_equilibration_gate, lint_and_tune_mdp,
+        plan_dual_gpu_concurrency, probe_host_hardware_and_gmx,
+    },
+    ecosystem::{
+        build_dual_engine_md_commands, build_dynamol_opv_analysis_command, build_molnova_command,
+        export_dynamol_run_bundle, export_molnova_scene_file, inspect_dynamol_run_bundle,
+        DualEngineRunRequest, MdEngineKind, MolnovaSceneRequest, RunBundleExportRequest,
+    },
     jobs::{execution_report, Jobs},
     runner::{
         build_analysis_command, build_full_md_pipeline, convert_ps_to_mmpbsa_frames,
         detect_existing_sa_loops, parse_ndx_groups, CommandSpec, MdPipelineConfig,
     },
     targets::{build_ssh_command, ExecutionTarget},
+    telemetry::read_md_telemetry_incremental,
+    text::validate_engine_executable_path,
     validation::{
         extract_grompp_warnings, parse_gro_preview, record_maxwarn_override_manifest,
         validate_gro_structure, validate_maxwarn, validate_md_log, DEFAULT_MAXWARN,
@@ -14,7 +25,7 @@ use gmx_core::{
     },
 };
 use rmcp::{
-    model::{CallToolResult, Content, ServerCapabilities, ServerInfo},
+    model::{CallToolResult, Content, Implementation, ServerCapabilities, ServerInfo},
     schemars, tool, Error as McpError, ServerHandler,
 };
 use serde::{Deserialize, Serialize};
@@ -30,14 +41,25 @@ struct JobProfile {
     work_dir: String,
     target: ExecutionTarget,
     report_dir: Option<std::path::PathBuf>,
+    #[serde(default)]
+    dynamol_path: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SubmitMdrun {
-    #[schemars(description = "A .tpr filename already present in the operator-configured working directory")]
+    #[schemars(description = "A .tpr filename (for GROMACS) or .gro filename (when engine='dynamol') in the operator-configured working directory")]
     pub tpr: String,
     #[schemars(description = "Required step count override, from 1 to 1000000")]
     pub steps: u32,
+    #[serde(default)]
+    #[schemars(description = "Optional MD engine selector: 'gromacs' (default) or 'dynamol'")]
+    pub engine: Option<String>,
+    #[serde(default)]
+    #[schemars(description = "Optional topology .top filename in workspace when engine='dynamol' (default: system.top)")]
+    pub top: Option<String>,
+    #[serde(default)]
+    #[schemars(description = "Optional .mdp filename in workspace when engine='dynamol'")]
+    pub mdp: Option<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -55,7 +77,7 @@ pub struct GenerateReportParams {
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct WorkspaceInspectParams {
-    #[schemars(description = "Absolute path to the GROMACS simulation workspace directory")]
+    #[schemars(description = "Absolute path to the GROMACS / DynaMol simulation workspace directory")]
     pub workspace_dir: String,
     #[schemars(description = "Optional SA loop prefix (default: sa_loop)")]
     pub sa_prefix: Option<String>,
@@ -65,14 +87,20 @@ pub struct WorkspaceInspectParams {
 pub struct ValidateFilesParams {
     #[schemars(description = "Optional path to .gro file for structural & box geometry check")]
     pub gro_path: Option<String>,
-    #[schemars(description = "Optional path to md.log file for physical convergence & error check")]
+    #[schemars(description = "Optional path to md.log or telemetry.jsonl file for physical convergence & error check")]
     pub log_path: Option<String>,
-    #[schemars(description = "Whether the md.log comes from an NPT simulation")]
+    #[serde(default)]
+    #[schemars(description = "Optional path to .xtc/.tpr/.edr/.dmtj binary file for ASCII CRLF corruption scan")]
+    pub binary_traj_path: Option<String>,
+    #[schemars(description = "Whether the log comes from an NPT simulation")]
     pub is_npt: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct BuildMdPipelineParams {
+    #[serde(default)]
+    #[schemars(description = "MD engine backend: 'gromacs' (default) or 'dynamol'")]
+    pub engine: Option<String>,
     pub gmx_bin: Option<String>,
     pub ff: Option<String>,
     pub water: Option<String>,
@@ -82,6 +110,10 @@ pub struct BuildMdPipelineParams {
     pub se_gro: Option<String>,
     pub se_top: Option<String>,
     pub maxwarn: Option<i32>,
+    #[serde(default)]
+    pub evap_z: Option<f64>,
+    #[serde(default)]
+    pub emit_telemetry_jsonl: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -116,12 +148,17 @@ pub struct BuildRemoteSshParams {
     pub key_path: Option<String>,
     pub remote_env_script: Option<String>,
     pub remote_workdir: String,
+    #[serde(default)]
+    pub engine: Option<String>,
     pub gmx_bin: Option<String>,
     pub program_args: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct BuildAnalysisParams {
+    #[serde(default)]
+    #[schemars(description = "Analysis engine: 'gromacs' (default) or 'dynamol' (supports opv_analyze / opv_transport)")]
+    pub engine: Option<String>,
     pub gmx_bin: Option<String>,
     pub tool_name: String,
     pub tpr_file: String,
@@ -135,6 +172,78 @@ pub struct BuildAnalysisParams {
     pub selection: Option<String>,
     pub ref_group: Option<String>,
     pub output_file: String,
+    #[serde(default)]
+    pub coupling_json: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AuditAndTuneMdpParams {
+    #[schemars(description = "Raw .mdp file text or path to an .mdp file")]
+    pub mdp_text_or_path: String,
+    #[serde(default)]
+    pub gmx_bin: Option<String>,
+    #[serde(default)]
+    pub single_job_vram_mib: Option<u64>,
+    #[serde(default)]
+    pub dual_deffnm_a: Option<String>,
+    #[serde(default)]
+    pub dual_deffnm_b: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ManageRunBundleParams {
+    pub workspace_dir: String,
+    #[serde(default)]
+    #[schemars(description = "'inspect' or 'export' (default: 'export')")]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub structure_gro: Option<String>,
+    #[serde(default)]
+    pub topology_top: Option<String>,
+    #[serde(default)]
+    pub mdp_file: Option<String>,
+    #[serde(default)]
+    pub evap_z: Option<f64>,
+    #[serde(default)]
+    pub evap_templates: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct EvaluateGateParams {
+    #[schemars(description = "Stage name: 'em', 'nvt', 'npt', 'evaporation', or 'production'")]
+    pub stage: String,
+    #[schemars(description = "Path to md.log or outputs/telemetry.jsonl")]
+    pub log_or_jsonl_path: String,
+    #[serde(default)]
+    pub target_temp_k: Option<f64>,
+    #[serde(default)]
+    pub max_fmax_threshold: Option<f64>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ExportMolnovaParams {
+    pub workspace_dir: String,
+    pub structure_file: String,
+    #[serde(default)]
+    pub trajectory_file: Option<String>,
+    #[serde(default)]
+    pub topology_file: Option<String>,
+    #[serde(default)]
+    pub donor_resname: Option<String>,
+    #[serde(default)]
+    pub acceptor_resname: Option<String>,
+    #[serde(default)]
+    pub guest_resname: Option<String>,
+    #[serde(default)]
+    pub dpi: Option<u32>,
+    #[serde(default)]
+    pub molnova_bin: Option<String>,
+    #[serde(default)]
+    pub headless_out_png: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -146,8 +255,21 @@ struct WorkspaceSummary {
     mdp_files: Vec<String>,
     ndx_files: Vec<String>,
     log_files: Vec<String>,
+    dmtj_files: Vec<String>,
+    csv_files: Vec<String>,
+    jsonl_files: Vec<String>,
+    has_run_bundle: bool,
     next_sa_loop: usize,
     last_completed_sa_loop: Option<usize>,
+}
+
+fn is_safe_simple_filename(name: &str, expected_ext: Option<&str>) -> bool {
+    !name.starts_with(['-', '.'])
+        && name.len() <= 128
+        && expected_ext.is_none_or(|ext| name.ends_with(ext))
+        && name
+            .bytes()
+            .all(|ch| ch.is_ascii_alphanumeric() || b"._-".contains(&ch))
 }
 
 #[tool(tool_box)]
@@ -161,107 +283,254 @@ impl GmxMcpServer {
             Some(path) => Some(serde_json::from_slice(&std::fs::read(path)?)?),
             None => None,
         };
-        let jobs = Jobs::with_report_dir(job_profile.as_ref().and_then(|profile| profile.report_dir.clone()))
-            .map_err(anyhow::Error::msg)?;
+        let jobs = Jobs::with_report_dir(
+            job_profile
+                .as_ref()
+                .and_then(|profile| profile.report_dir.clone()),
+        )
+        .map_err(anyhow::Error::msg)?;
         Ok(Self { job_profile, jobs })
     }
 
-    #[tool(description = "Submit a bounded GROMACS mdrun using a pre-existing TPR and the operator-configured Local or Linux SSH profile. Poll gromacs_job_status and retrieve gromacs_job_report after exit.")]
+    #[tool(
+        description = "Submit a bounded GROMACS mdrun or DynaMol run using an input in the operator-configured Local or Linux SSH workspace. Poll gromacs_job_status and retrieve gromacs_job_report after exit."
+    )]
     async fn submit_mdrun(
         &self,
         #[tool(aggr)] params: SubmitMdrun,
     ) -> Result<CallToolResult, McpError> {
         let bad = |message: &str| McpError::invalid_params(message.to_owned(), None);
-        let profile = self.job_profile.as_ref().ok_or_else(|| bad("No GMX_STUDIO_JOB_PROFILE configured by operator"))?;
-        let name = &params.tpr;
-        if name.starts_with(['-', '.']) || !name.ends_with(".tpr") || name.len() > 128
-            || !name.bytes().all(|ch| ch.is_ascii_alphanumeric() || b"._-".contains(&ch))
-        {
-            return Err(bad("Use a simple .tpr filename (ASCII letters, digits, dot, underscore or hyphen)"));
-        }
+        let profile = self
+            .job_profile
+            .as_ref()
+            .ok_or_else(|| bad("No GMX_STUDIO_JOB_PROFILE configured by operator"))?;
+        let engine = MdEngineKind::parse_opt(params.engine.as_deref())
+            .map_err(|e| bad(&e.to_string()))?;
         if !(1..=1_000_000).contains(&params.steps) {
             return Err(bad("steps must be between 1 and 1000000"));
         }
-        let program = match &profile.target {
-            ExecutionTarget::Local { gmx_path } => {
-                let dir = Path::new(&profile.work_dir).canonicalize()
-                    .map_err(|e| bad(&format!("Workspace: {e}")))?;
-                let input = dir.join(name).canonicalize()
-                    .map_err(|e| bad(&format!("TPR: {e}")))?;
-                if input.parent() != Some(dir.as_path()) || !input.is_file() {
-                    return Err(bad("TPR must be a file in the configured workspace"));
+
+        let prefix = format!(
+            "studio-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|e| bad(&e.to_string()))?
+                .as_nanos()
+        );
+
+        let command = match engine {
+            MdEngineKind::Gromacs => {
+                let name = &params.tpr;
+                if !is_safe_simple_filename(name, Some(".tpr")) {
+                    return Err(bad(
+                        "Use a simple .tpr filename (ASCII letters, digits, dot, underscore or hyphen)",
+                    ));
                 }
-                gmx_path
+                let program = match &profile.target {
+                    ExecutionTarget::Local { gmx_path } => {
+                        let dir = Path::new(&profile.work_dir)
+                            .canonicalize()
+                            .map_err(|e| bad(&format!("Workspace: {e}")))?;
+                        let input = dir
+                            .join(name)
+                            .canonicalize()
+                            .map_err(|e| bad(&format!("TPR: {e}")))?;
+                        if input.parent() != Some(dir.as_path()) || !input.is_file() {
+                            return Err(bad("TPR must be a file in the configured workspace"));
+                        }
+                        gmx_path
+                    }
+                    ExecutionTarget::LinuxSsh { remote_gmx_path, .. } => remote_gmx_path,
+                    _ => return Err(bad("MCP submissions support Local and direct Linux SSH profiles")),
+                };
+                CommandSpec::new(
+                    program,
+                    vec![
+                        "mdrun".into(),
+                        "-s".into(),
+                        name.clone(),
+                        "-deffnm".into(),
+                        prefix.clone(),
+                        "-nsteps".into(),
+                        params.steps.to_string(),
+                        "-ntmpi".into(),
+                        "1".into(),
+                        "-ntomp".into(),
+                        "1".into(),
+                        "-v".into(),
+                    ],
+                    &format!("mdrun {name} ({} steps) → {prefix}", params.steps),
+                )
             }
-            ExecutionTarget::LinuxSsh { remote_gmx_path, .. } => remote_gmx_path,
-            _ => return Err(bad("MCP submissions support Local and direct Linux SSH profiles")),
+            MdEngineKind::Dynamol => {
+                let gro_name = &params.tpr;
+                if !is_safe_simple_filename(gro_name, Some(".gro")) {
+                    return Err(bad("For engine='dynamol', pass a simple .gro filename in `tpr`"));
+                }
+                let top_name = params.top.as_deref().unwrap_or("system.top");
+                if !is_safe_simple_filename(top_name, Some(".top")) {
+                    return Err(bad("Use a simple .top filename"));
+                }
+                let dm_bin = profile.dynamol_path.as_deref().unwrap_or("dynamol");
+                validate_engine_executable_path(
+                    "dynamol",
+                    dm_bin,
+                    Some(Path::new(&profile.work_dir)),
+                )
+                .map_err(|e| bad(&e.to_string()))?;
+                if matches!(profile.target, ExecutionTarget::Local { .. }) {
+                    let dir = Path::new(&profile.work_dir)
+                        .canonicalize()
+                        .map_err(|e| bad(&format!("Workspace: {e}")))?;
+                    for f in [gro_name.as_str(), top_name] {
+                        let p = dir.join(f).canonicalize().map_err(|e| bad(&format!("{f}: {e}")))?;
+                        if p.parent() != Some(dir.as_path()) || !p.is_file() {
+                            return Err(bad("Input .gro/.top must reside inside configured workspace"));
+                        }
+                    }
+                }
+                let mut args = vec![
+                    "run".into(),
+                    "--gro".into(),
+                    gro_name.clone(),
+                    "--top".into(),
+                    top_name.to_string(),
+                    "--steps".into(),
+                    params.steps.to_string(),
+                    "--gro-out".into(),
+                    format!("{prefix}.gro"),
+                ];
+                if let Some(ref mdp_name) = params.mdp {
+                    if !is_safe_simple_filename(mdp_name, Some(".mdp")) {
+                        return Err(bad("Use a simple .mdp filename"));
+                    }
+                    args.extend(["--mdp".into(), mdp_name.clone()]);
+                }
+                CommandSpec::new(
+                    dm_bin,
+                    args,
+                    &format!("dynamol run {gro_name} ({} steps) → {prefix}", params.steps),
+                )
+            }
         };
-        let prefix = format!("studio-{}-{}", std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-                .map_err(|e| bad(&e.to_string()))?.as_nanos());
-        let command = CommandSpec::new(program, vec![
-            "mdrun".into(), "-s".into(), name.clone(), "-deffnm".into(), prefix.clone(),
-            "-nsteps".into(), params.steps.to_string(),
-            "-ntmpi".into(), "1".into(),
-            "-ntomp".into(), "1".into(),
-            "-v".into(),
-        ], &format!("mdrun {name} ({} steps) → {prefix}", params.steps));
-        let id = self.jobs.submit(profile.target.clone(), profile.work_dir.clone(), vec![command])
+
+        let id = self
+            .jobs
+            .submit(profile.target.clone(), profile.work_dir.clone(), vec![command])
             .map_err(|e| bad(&e))?;
-        Ok(CallToolResult::success(vec![Content::json(serde_json::json!({
-            "id": id, "input": name, "output_prefix": prefix, "requested_steps": params.steps
-        }))?]))
-    }
-
-    #[tool(description = "Get actual job state, stage, latest reported GROMACS step, and the last 128 log entries from this MCP session or persisted state.")]
-    async fn gromacs_job_status(&self, #[tool(aggr)] params: JobId) -> Result<CallToolResult, McpError> {
-        let job = self.jobs.status(&params.id).map_err(|e| McpError::invalid_params(e, None))?;
-        Ok(CallToolResult::success(vec![Content::json(job)?]))
-    }
-
-    #[tool(description = "List all active and persisted GROMACS jobs.")]
-    async fn list_gromacs_jobs(&self) -> Result<CallToolResult, McpError> {
-        Ok(CallToolResult::success(vec![Content::json(self.jobs.list())?]))
-    }
-
-    #[tool(description = "Cancel an active job by terminating its local direct or WSL/SSH wrapper process. Detached remote HPC descendants must still be verified on the remote host.")]
-    async fn cancel_gromacs_job(&self, #[tool(aggr)] params: JobId) -> Result<CallToolResult, McpError> {
-        self.jobs.cancel(&params.id).map_err(|e| McpError::invalid_params(e, None))?;
-        Ok(CallToolResult::success(vec![Content::text("Cancellation requested; poll job status.")]))
-    }
-
-    #[tool(description = "Retrieve a completed job's execution evidence for an AI report. Exit status does not certify scientific convergence.")]
-    async fn gromacs_job_report(&self, #[tool(aggr)] params: JobId) -> Result<CallToolResult, McpError> {
-        let job = self.jobs.status(&params.id).map_err(|e| McpError::invalid_params(e, None))?;
-        if job.finished_at.is_none() {
-            return Err(McpError::invalid_params("Job is still active; poll gromacs_job_status", None));
-        }
-        Ok(CallToolResult::success(vec![Content::json(execution_report(&job))?]))
-    }
-
-    #[tool(description = "Generate a traceable AI scientific report combining job execution evidence with .gro structure and md.log physical validation.")]
-    async fn generate_scientific_report(&self, #[tool(aggr)] params: GenerateReportParams) -> Result<CallToolResult, McpError> {
-        let job = self.jobs.status(&params.job_id).map_err(|e| McpError::invalid_params(e, None))?;
-        let gro_val = params.gro_path.as_deref().map(|p| gmx_core::validation::validate_gro_structure(Path::new(p)));
-        let log_val = params.log_path.as_deref().map(|p| gmx_core::validation::validate_md_log(Path::new(p)));
-        let verdict = if job.exit_code != Some(0) {
-            "execution_failed"
-        } else if let Some(ref c) = job.convergence {
-            if c.starts_with("not_converged:") { "completed_not_converged" } else { "completed_converged" }
-        } else {
-            "completed_unverified_convergence"
-        };
-        Ok(CallToolResult::success(vec![Content::json(serde_json::json!({
-            "job_id": job.id,
-            "scientific_verdict": verdict,
-            "execution": execution_report(&job),
-            "gro_validation": gro_val,
-            "log_validation": log_val,
-        }))?]))
+        Ok(CallToolResult::success(vec![Content::json(
+            serde_json::json!({
+                "id": id,
+                "engine": engine.as_str(),
+                "input": params.tpr,
+                "output_prefix": prefix,
+                "requested_steps": params.steps
+            }),
+        )?]))
     }
 
     #[tool(
-        description = "Inspect a GROMACS simulation directory: list .gro, .top, .mdp, .ndx, .log files and detect existing SA evaporation loops."
+        description = "Get actual job state, stage, latest reported GROMACS/DynaMol step, and the last 128 log entries from this MCP session or persisted state."
+    )]
+    async fn gromacs_job_status(
+        &self,
+        #[tool(aggr)] params: JobId,
+    ) -> Result<CallToolResult, McpError> {
+        let job = self
+            .jobs
+            .status(&params.id)
+            .map_err(|e| McpError::invalid_params(e, None))?;
+        Ok(CallToolResult::success(vec![Content::json(job)?]))
+    }
+
+    #[tool(description = "List all active and persisted GROMACS / DynaMol jobs.")]
+    async fn list_gromacs_jobs(&self) -> Result<CallToolResult, McpError> {
+        Ok(CallToolResult::success(vec![Content::json(
+            self.jobs.list(),
+        )?]))
+    }
+
+    #[tool(
+        description = "Cancel an active job by terminating its local direct or WSL/SSH wrapper process. Detached remote HPC descendants must still be verified on the remote host."
+    )]
+    async fn cancel_gromacs_job(
+        &self,
+        #[tool(aggr)] params: JobId,
+    ) -> Result<CallToolResult, McpError> {
+        self.jobs
+            .cancel(&params.id)
+            .map_err(|e| McpError::invalid_params(e, None))?;
+        Ok(CallToolResult::success(vec![Content::text(
+            "Cancellation requested; poll job status.",
+        )]))
+    }
+
+    #[tool(
+        description = "Retrieve a completed job's execution evidence for an AI report. Exit status does not certify scientific convergence."
+    )]
+    async fn gromacs_job_report(
+        &self,
+        #[tool(aggr)] params: JobId,
+    ) -> Result<CallToolResult, McpError> {
+        let job = self
+            .jobs
+            .status(&params.id)
+            .map_err(|e| McpError::invalid_params(e, None))?;
+        if job.finished_at.is_none() {
+            return Err(McpError::invalid_params(
+                "Job is still active; poll gromacs_job_status",
+                None,
+            ));
+        }
+        Ok(CallToolResult::success(vec![Content::json(
+            execution_report(&job),
+        )?]))
+    }
+
+    #[tool(
+        description = "Generate a traceable AI scientific report combining job execution evidence with .gro structure and md.log / telemetry.jsonl physical validation."
+    )]
+    async fn generate_scientific_report(
+        &self,
+        #[tool(aggr)] params: GenerateReportParams,
+    ) -> Result<CallToolResult, McpError> {
+        let job = self
+            .jobs
+            .status(&params.job_id)
+            .map_err(|e| McpError::invalid_params(e, None))?;
+        let gro_val = params
+            .gro_path
+            .as_deref()
+            .map(|p| gmx_core::validation::validate_gro_structure(Path::new(p)));
+        let log_val = params
+            .log_path
+            .as_deref()
+            .map(|p| gmx_core::validation::validate_md_log(Path::new(p)));
+        let verdict = if job.exit_code != Some(0) {
+            "execution_failed"
+        } else if let Some(ref c) = job.convergence {
+            if c.starts_with("not_converged:") {
+                "completed_not_converged"
+            } else {
+                "completed_converged"
+            }
+        } else {
+            "completed_unverified_convergence"
+        };
+        Ok(CallToolResult::success(vec![Content::json(
+            serde_json::json!({
+                "job_id": job.id,
+                "scientific_verdict": verdict,
+                "execution": execution_report(&job),
+                "gro_validation": gro_val,
+                "log_validation": log_val,
+            }),
+        )?]))
+    }
+
+    #[tool(
+        description = "Inspect a GROMACS / DynaMol simulation directory: list .gro, .top, .mdp, .ndx, .log, .dmtj, .csv, .jsonl files, check dynamol.run_bundle.v1, and detect SA loops."
     )]
     async fn inspect_workspace(
         &self,
@@ -282,6 +551,10 @@ impl GmxMcpServer {
             mdp_files: Vec::new(),
             ndx_files: Vec::new(),
             log_files: Vec::new(),
+            dmtj_files: Vec::new(),
+            csv_files: Vec::new(),
+            jsonl_files: Vec::new(),
+            has_run_bundle: dir.join("bundle.json").is_file(),
             next_sa_loop: next_loop,
             last_completed_sa_loop: last_done,
         };
@@ -302,6 +575,12 @@ impl GmxMcpServer {
                             summary.ndx_files.push(name.to_string());
                         } else if lower.ends_with(".log") {
                             summary.log_files.push(name.to_string());
+                        } else if lower.ends_with(".dmtj") {
+                            summary.dmtj_files.push(name.to_string());
+                        } else if lower.ends_with(".csv") {
+                            summary.csv_files.push(name.to_string());
+                        } else if lower.ends_with(".jsonl") {
+                            summary.jsonl_files.push(name.to_string());
                         }
                     }
                 }
@@ -311,6 +590,9 @@ impl GmxMcpServer {
             summary.mdp_files.sort();
             summary.ndx_files.sort();
             summary.log_files.sort();
+            summary.dmtj_files.sort();
+            summary.csv_files.sort();
+            summary.jsonl_files.sort();
         }
 
         Ok(CallToolResult::success(vec![Content::text(
@@ -319,7 +601,7 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Validate a .gro structure file and/or md.log simulation log for physical sanity, NaN/Inf, LINCS warnings, and NPT exemptions."
+        description = "Validate a .gro structure, md.log / telemetry.jsonl simulation log, and optional binary trajectory (.xtc/.tpr/.edr/.dmtj) for ASCII CRLF corruption."
     )]
     async fn validate_structure_and_log(
         &self,
@@ -334,11 +616,45 @@ impl GmxMcpServer {
             );
         }
         if let Some(log) = params.log_path {
-            let res = validate_md_log(Path::new(&log));
-            out.insert(
-                "log_validation".into(),
-                serde_json::to_value(res).unwrap_or_default(),
-            );
+            let p = Path::new(&log);
+            if log.to_ascii_lowercase().ends_with(".jsonl") {
+                match read_md_telemetry_incremental(p, 0, Some(300.0)) {
+                    Ok(snap) => {
+                        out.insert(
+                            "telemetry_jsonl_validation".into(),
+                            serde_json::to_value(snap).unwrap_or_default(),
+                        );
+                    }
+                    Err(e) => {
+                        out.insert(
+                            "telemetry_jsonl_error".into(),
+                            serde_json::Value::String(e.to_string()),
+                        );
+                    }
+                }
+            } else {
+                let res = validate_md_log(p);
+                out.insert(
+                    "log_validation".into(),
+                    serde_json::to_value(res).unwrap_or_default(),
+                );
+            }
+        }
+        if let Some(bin_p) = params.binary_traj_path {
+            match check_binary_trajectory_integrity(Path::new(&bin_p)) {
+                Ok(rep) => {
+                    out.insert(
+                        "binary_integrity".into(),
+                        serde_json::to_value(rep).unwrap_or_default(),
+                    );
+                }
+                Err(e) => {
+                    out.insert(
+                        "binary_integrity_error".into(),
+                        serde_json::Value::String(e.to_string()),
+                    );
+                }
+            }
         }
         Ok(CallToolResult::success(vec![Content::text(
             serde_json::to_string_pretty(&out).unwrap_or_default(),
@@ -346,12 +662,44 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Generate a safe, non-executing dry-run GROMACS MD pipeline (pdb2gmx -> editconf -> solvate -> genion -> EM -> NVT -> NPT -> Production MD) with -maxwarn validation."
+        description = "Generate a safe, non-executing dry-run MD pipeline for GROMACS (-maxwarn 0) or DynaMol (--device cuda --fast / --evap-z / --telemetry-jsonl)."
     )]
     async fn build_md_pipeline_dry_run(
         &self,
         #[tool(aggr)] params: BuildMdPipelineParams,
     ) -> Result<CallToolResult, McpError> {
+        let engine = match MdEngineKind::parse_opt(params.engine.as_deref()) {
+            Ok(e) => e,
+            Err(err) => return Ok(CallToolResult::error(vec![Content::text(err.to_string())])),
+        };
+        if engine == MdEngineKind::Dynamol {
+            let req = DualEngineRunRequest {
+                engine: MdEngineKind::Dynamol,
+                executable: params.gmx_bin.unwrap_or_else(|| "dynamol".into()),
+                gro: params.se_gro.filter(|s| !s.is_empty()).unwrap_or_else(|| "frame.gro".into()),
+                top: params.se_top.filter(|s| !s.is_empty()).unwrap_or_else(|| "system.top".into()),
+                mdp: "md.mdp".into(),
+                deffnm: "md".into(),
+                is_em: false,
+                maxwarn: None,
+                device: "cuda".into(),
+                ntomp: 8,
+                use_gpu_resident: true,
+                enable_cuda_graph: false,
+                evap_z: params.evap_z,
+                evap_every: Some(500),
+                evap_templates: vec![],
+                use_workflow_json: None,
+                emit_telemetry_jsonl: params.emit_telemetry_jsonl.unwrap_or(true),
+            };
+            return match build_dual_engine_md_commands(&req, None) {
+                Ok(cmds) => Ok(CallToolResult::success(vec![Content::text(
+                    serde_json::to_string_pretty(&cmds).unwrap_or_default(),
+                )])),
+                Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            };
+        }
+
         let cfg = MdPipelineConfig {
             gmx: params.gmx_bin.unwrap_or_else(|| "gmx".into()),
             ff: params.ff.unwrap_or_else(|| "amber99sb-ildn".into()),
@@ -483,14 +831,25 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Build a safely POSIX-quoted remote SSH command for executing GROMACS on a Linux HPC/cluster node."
+        description = "Build a safely POSIX-quoted remote SSH command for executing GROMACS or DynaMol on a Linux HPC/cluster node."
     )]
     async fn build_remote_ssh_command(
         &self,
         #[tool(aggr)] params: BuildRemoteSshParams,
     ) -> Result<CallToolResult, McpError> {
-        let gmx = params.gmx_bin.unwrap_or_else(|| "gmx".into());
-        let inner = CommandSpec::new(&gmx, params.program_args, "Remote GROMACS Command");
+        let engine = match MdEngineKind::parse_opt(params.engine.as_deref()) {
+            Ok(e) => e,
+            Err(err) => return Ok(CallToolResult::error(vec![Content::text(err.to_string())])),
+        };
+        let exe = params.gmx_bin.unwrap_or_else(|| match engine {
+            MdEngineKind::Gromacs => "gmx".into(),
+            MdEngineKind::Dynamol => "dynamol".into(),
+        });
+        let inner = CommandSpec::new(
+            &exe,
+            params.program_args,
+            &format!("Remote {} Command", engine.as_str()),
+        );
         match build_ssh_command(
             &params.host,
             params.port.unwrap_or(22),
@@ -508,12 +867,35 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Build a GROMACS trajectory analysis command (rmsd, rmsf, gyrate, sasa, hbond, rdf, msd, energy, mindist, cluster, covar, anaeig, sham, density, dipdip, angle, distance, rama, trjconv)."
+        description = "Build a GROMACS trajectory analysis command or DynaMol OPV analysis/transport command (opv_analyze, opv_transport, rmsd, rmsf, gyrate, sasa, hbond, rdf, msd, energy, mindist, cluster, covar, density)."
     )]
     async fn build_analysis_tool_command(
         &self,
         #[tool(aggr)] params: BuildAnalysisParams,
     ) -> Result<CallToolResult, McpError> {
+        let engine = match MdEngineKind::parse_opt(params.engine.as_deref()) {
+            Ok(e) => e,
+            Err(err) => return Ok(CallToolResult::error(vec![Content::text(err.to_string())])),
+        };
+        if engine == MdEngineKind::Dynamol {
+            let exe = params.gmx_bin.unwrap_or_else(|| "dynamol".into());
+            return match build_dynamol_opv_analysis_command(
+                &exe,
+                &params.tool_name,
+                &params.traj_file,
+                &params.tpr_file,
+                &params.output_file,
+                params.selection.as_deref(),
+                params.coupling_json.as_deref(),
+                Some(Path::new(&params.work_dir)),
+            ) {
+                Ok(spec) => Ok(CallToolResult::success(vec![Content::text(
+                    serde_json::to_string_pretty(&spec).unwrap_or_default(),
+                )])),
+                Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            };
+        }
+
         let gmx = params.gmx_bin.unwrap_or_else(|| "gmx".into());
         match build_analysis_command(
             &params.tool_name,
@@ -539,6 +921,160 @@ impl GmxMcpServer {
             ))])),
         }
     }
+
+    #[tool(
+        description = "Audit an .mdp file for hidden CPU-GPU sync killers (tau_p<2.0 -> nstpcouple=2, nstcomm<100, nstlist<100, uncompressed .trr), probe sm_120 PTX compatibility, and optionally plan single-GPU -pinoffset dual-job concurrency."
+    )]
+    async fn audit_and_tune_mdp(
+        &self,
+        #[tool(aggr)] params: AuditAndTuneMdpParams,
+    ) -> Result<CallToolResult, McpError> {
+        let p = Path::new(&params.mdp_text_or_path);
+        let mdp_text = if p.is_file() {
+            match gmx_core::text::read_text_file_bounded(p, gmx_core::text::MAX_TEXT_READ_BYTES) {
+                Ok(t) => t,
+                Err(e) => return Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            }
+        } else {
+            params.mdp_text_or_path
+        };
+        let hw = probe_host_hardware_and_gmx(params.gmx_bin.as_deref());
+        let report = lint_and_tune_mdp(&mdp_text, hw.cpu_logical_threads, !hw.gpus.is_empty());
+
+        let dual_plan = if let (Some(vram_job), Some(da), Some(db)) = (
+            params.single_job_vram_mib,
+            params.dual_deffnm_a.as_deref(),
+            params.dual_deffnm_b.as_deref(),
+        ) {
+            let total_vram = hw.gpus.first().map(|g| g.vram_total_mib).unwrap_or(8192);
+            let temp = hw.gpus.first().map(|g| g.temperature_c).unwrap_or(50.0);
+            plan_dual_gpu_concurrency(
+                params.gmx_bin.as_deref().unwrap_or("gmx"),
+                da,
+                db,
+                hw.cpu_logical_threads,
+                total_vram,
+                vram_job,
+                temp,
+                None,
+            )
+            .ok()
+        } else {
+            None
+        };
+
+        Ok(CallToolResult::success(vec![Content::json(
+            serde_json::json!({
+                "hardware": hw,
+                "mdp_audit": report,
+                "dual_concurrency": dual_plan,
+            }),
+        )?]))
+    }
+
+    #[tool(
+        description = "Export or inspect a zero-drive-path portable dynamol.run_bundle.v1 directory (bundle.json + workflow.json + outputs/) for seamless MolForge / GROMACS-Studio / DynaMol interoperability."
+    )]
+    async fn manage_dynamol_run_bundle(
+        &self,
+        #[tool(aggr)] params: ManageRunBundleParams,
+    ) -> Result<CallToolResult, McpError> {
+        let dir = Path::new(&params.workspace_dir);
+        let action = params.action.as_deref().unwrap_or("export");
+        if action.eq_ignore_ascii_case("inspect") {
+            return match inspect_dynamol_run_bundle(dir) {
+                Ok(b) => Ok(CallToolResult::success(vec![Content::json(b)?])),
+                Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            };
+        }
+        let engine = match MdEngineKind::parse_opt(params.engine.as_deref()) {
+            Ok(e) => e,
+            Err(err) => return Ok(CallToolResult::error(vec![Content::text(err.to_string())])),
+        };
+        let req = RunBundleExportRequest {
+            engine,
+            title: params.title.unwrap_or_else(|| "OPV Blend Run Bundle".into()),
+            structure_gro: params.structure_gro.unwrap_or_else(|| "frame.gro".into()),
+            topology_top: params.topology_top.unwrap_or_else(|| "system.top".into()),
+            mdp_file: params.mdp_file.unwrap_or_else(|| "md.mdp".into()),
+            device: "cuda".into(),
+            temp_k: 300.0,
+            pressure_bar: 1.0,
+            nsteps: 500_000,
+            dt_ps: 0.002,
+            evap_z: params.evap_z,
+            evap_every: Some(500),
+            evap_templates: params.evap_templates.unwrap_or_default(),
+            include_workflow: true,
+        };
+        match export_dynamol_run_bundle(dir, &req) {
+            Ok(summary) => Ok(CallToolResult::success(vec![Content::json(summary)?])),
+            Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        }
+    }
+
+    #[tool(
+        description = "Evaluate the physical Equilibration Gatekeeper (Fmax convergence, ±5% target temperature stability, 0 LINCS warnings, no volume collapse) on md.log or outputs/telemetry.jsonl."
+    )]
+    async fn evaluate_stage_equilibration_gate(
+        &self,
+        #[tool(aggr)] params: EvaluateGateParams,
+    ) -> Result<CallToolResult, McpError> {
+        let t_ref = params.target_temp_k.unwrap_or(300.0);
+        let max_fmax = params.max_fmax_threshold.unwrap_or(1000.0);
+        match read_md_telemetry_incremental(Path::new(&params.log_or_jsonl_path), 0, Some(t_ref)) {
+            Ok(snap) => {
+                let verdict =
+                    evaluate_equilibration_gate(&params.stage, &snap, t_ref, max_fmax);
+                Ok(CallToolResult::success(vec![Content::json(verdict)?]))
+            }
+            Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        }
+    }
+
+    #[tool(
+        description = "Export a molnova.scene.v1 600 DPI Journal Glossy CPK + Tachyon AO scene JSON for MolNova 3D trajectory/morphology rendering, with optional allowlist-checked render CommandSpec."
+    )]
+    async fn export_molnova_scene_bundle(
+        &self,
+        #[tool(aggr)] params: ExportMolnovaParams,
+    ) -> Result<CallToolResult, McpError> {
+        let dir = Path::new(&params.workspace_dir);
+        let dpi = params.dpi.unwrap_or(600);
+        let req = MolnovaSceneRequest {
+            title: "OPV Active Layer Morphology".into(),
+            structure_file: params.structure_file,
+            trajectory_file: params.trajectory_file,
+            topology_file: params.topology_file,
+            donor_resname: params.donor_resname,
+            acceptor_resname: params.acceptor_resname,
+            guest_resname: params.guest_resname,
+            background: "transparent".into(),
+            dpi,
+        };
+        match export_molnova_scene_file(dir, &req) {
+            Ok((scene_path, scene)) => {
+                let cmd = params.molnova_bin.as_deref().and_then(|bin| {
+                    build_molnova_command(
+                        bin,
+                        "outputs/molnova_scene.json",
+                        params.headless_out_png.as_deref(),
+                        Some(dir),
+                        dpi,
+                    )
+                    .ok()
+                });
+                Ok(CallToolResult::success(vec![Content::json(
+                    serde_json::json!({
+                        "scene_path": scene_path.display().to_string(),
+                        "scene": scene,
+                        "molnova_command": cmd,
+                    }),
+                )?]))
+            }
+            Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        }
+    }
 }
 
 #[tool(tool_box)]
@@ -546,10 +1082,14 @@ impl ServerHandler for GmxMcpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "GROMACS-Studio MCP Server: inspect simulation workspaces, validate .gro/md.log files, build dry-run MD/analysis pipelines, enforce -maxwarn 0 safety policies, convert MMPBSA frames, and construct POSIX-safe SSH commands for Linux HPC nodes."
+                "GROMACS-Studio Dual-Engine MCP Server (GROMACS + DynaMol): inspect workspaces, audit/tune MDP GPU sync bottlenecks, manage dynamol.run_bundle.v1 packages, enforce physical equilibration gates & -maxwarn 0 policies, stream telemetry.jsonl/md.log, and export molnova.scene.v1 600 DPI 3D rendering bundles."
                     .into(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),
+            server_info: Implementation {
+                name: "gmx-mcp".into(),
+                version: env!("CARGO_PKG_VERSION").into(),
+            },
             ..Default::default()
         }
     }
@@ -560,9 +1100,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mcp_server_initializes_cleanly() {
+    fn mcp_server_initializes_cleanly_with_all_18_tools() {
         let server = GmxMcpServer::new();
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
+        assert_eq!(info.server_info.name, "gmx-mcp");
+        assert_eq!(info.server_info.version, "0.4.0");
+        let tools = GmxMcpServer::tool_box().list();
+        assert_eq!(tools.len(), 18);
     }
 }

@@ -11,6 +11,8 @@ pub struct CommandSpec {
     pub args: Vec<String>,
     pub stdin: Option<String>,
     pub description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<(String, String)>,
 }
 
 impl CommandSpec {
@@ -20,11 +22,17 @@ impl CommandSpec {
             args,
             stdin: None,
             description: description.to_string(),
+            env: Vec::new(),
         }
     }
 
     pub fn with_stdin(mut self, stdin: Option<String>) -> Self {
         self.stdin = stdin;
+        self
+    }
+
+    pub fn with_env(mut self, key: &str, value: &str) -> Self {
+        self.env.push((key.to_string(), value.to_string()));
         self
     }
 }
