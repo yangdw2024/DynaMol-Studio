@@ -5,7 +5,6 @@ edition = "2021"
 description = "Official Model Context Protocol (MCP) server for GROMACS-Studio"
 license = "MIT"
 repository.workspace = true
-homepage.workspace = true
 
 [dependencies]
 gmx-core = { path = "../gmx-core", version = "0.4.1" }

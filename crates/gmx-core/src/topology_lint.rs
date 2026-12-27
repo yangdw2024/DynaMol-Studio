@@ -1,5 +1,6 @@
 //! Pure-Rust GROMACS / DynaMol topology preprocessor (`#include`, `#define`, `#ifdef`, `#ifndef`,
-//! `#else`, `#endif`), directive-order checker, `.gro`/`.pdb` atom-count parity verifier, and
+//! `#else`, `#endif`, backslash `\` line continuations, `$GMXLIB` / `-I` search paths, and macro
+//! token substitution), directive-order checker, `.gro`/`.pdb` atom-count parity verifier, and
 //! exact net-charge + `gmx genion` counter-ion pre-flight calculator.
 
 use serde::{Deserialize, Serialize};
@@ -11,6 +12,7 @@ use crate::validation::load_structure_for_3d;
 use crate::CoreError;
 
 const MAX_INCLUDE_DEPTH: usize = 16;
+const MAX_MACRO_EXPAND_PASSES: usize = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoleculeChargeSummary {
@@ -42,8 +44,22 @@ pub struct TopologyPreflightReport {
     pub warnings: Vec<String>,
 }
 
+fn strip_cpp_directive<'a>(code: &'a str, kw: &str) -> Option<&'a str> {
+    let rest = code.strip_prefix(kw)?;
+    if rest.is_empty() {
+        Some("")
+    } else if rest.starts_with(char::is_whitespace) {
+        Some(rest.trim())
+    } else {
+        None
+    }
+}
+
 fn parse_include_path(code: &str) -> Option<String> {
-    let rest = code.strip_prefix("#include")?.trim();
+    let rest = strip_cpp_directive(code, "#include")?;
+    if rest.is_empty() {
+        return None;
+    }
     if let Some(inner) = rest.strip_prefix('"') {
         let end = inner.find('"')?;
         return Some(inner[..end].trim().replace('\\', "/"));
@@ -73,10 +89,108 @@ fn is_likely_system_ff_include(inc: &str) -> bool {
         )
 }
 
+fn join_logical_lines(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut acc = String::new();
+    for raw_line in raw.lines() {
+        let uncommented = raw_line.split(';').next().unwrap_or("").trim_end();
+        if let Some(stem) = uncommented.strip_suffix('\\') {
+            if !acc.is_empty() {
+                acc.push(' ');
+            }
+            acc.push_str(stem.trim());
+        } else {
+            if !acc.is_empty() {
+                if !uncommented.trim().is_empty() {
+                    acc.push(' ');
+                    acc.push_str(uncommented.trim());
+                }
+                let merged = std::mem::take(&mut acc);
+                if !merged.is_empty() {
+                    out.push(merged);
+                }
+            } else {
+                let trimmed = uncommented.trim();
+                if !trimmed.is_empty() {
+                    out.push(trimmed.to_string());
+                }
+            }
+        }
+    }
+    if !acc.trim().is_empty() {
+        out.push(acc.trim().to_string());
+    }
+    out
+}
+
+fn is_ident_start(b: u8) -> bool {
+    b.is_ascii_alphabetic() || b == b'_'
+}
+
+fn is_ident_continue(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn expand_macro_tokens(line: &str, macros: &BTreeMap<String, String>) -> String {
+    if macros.is_empty() {
+        return line.to_string();
+    }
+    let mut cur = line.to_string();
+    for _ in 0..MAX_MACRO_EXPAND_PASSES {
+        let bytes = cur.as_bytes();
+        let mut next = String::with_capacity(cur.len());
+        let mut changed = false;
+        let mut i = 0usize;
+        while i < bytes.len() {
+            if is_ident_start(bytes[i]) {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && is_ident_continue(bytes[i]) {
+                    i += 1;
+                }
+                let tok = &cur[start..i];
+                if let Some(rep) = macros.get(tok) {
+                    if rep != tok {
+                        next.push_str(rep);
+                        changed = true;
+                        continue;
+                    }
+                }
+                next.push_str(tok);
+            } else {
+                if let Some(ch) = cur[i..].chars().next() {
+                    next.push(ch);
+                    i += ch.len_utf8();
+                } else {
+                    break;
+                }
+            }
+        }
+        cur = next;
+        if !changed {
+            break;
+        }
+    }
+    cur
+}
+
+fn collect_search_dirs(extra_dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = extra_dirs.iter().filter(|p| p.is_dir()).cloned().collect();
+    if let Some(gmxlib) = std::env::var_os("GMXLIB") {
+        for p in std::env::split_paths(&gmxlib) {
+            if p.is_dir() && !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+    }
+    dirs
+}
+
 #[allow(clippy::too_many_arguments)]
 fn expand_topology_file(
     path: &Path,
     base_dir: &Path,
+    search_dirs: &[PathBuf],
     depth: usize,
     active_stack: &mut Vec<PathBuf>,
     macros: &mut BTreeMap<String, String>,
@@ -103,24 +217,24 @@ fn expand_topology_file(
     let cur_dir = path.parent().unwrap_or(base_dir);
     let mut cond_stack: Vec<bool> = Vec::new();
 
-    for raw_line in raw.lines() {
-        let code = raw_line.split(';').next().unwrap_or("").trim();
+    for logical_line in join_logical_lines(&raw) {
+        let code = logical_line.trim();
         if code.is_empty() {
             continue;
         }
         let parent_active = cond_stack.iter().all(|&b| b);
 
-        if let Some(rest) = code.strip_prefix("#ifdef") {
+        if let Some(rest) = strip_cpp_directive(code, "#ifdef") {
             let sym = rest.split_whitespace().next().unwrap_or("");
-            cond_stack.push(parent_active && macros.contains_key(sym));
+            cond_stack.push(parent_active && !sym.is_empty() && macros.contains_key(sym));
             continue;
         }
-        if let Some(rest) = code.strip_prefix("#ifndef") {
+        if let Some(rest) = strip_cpp_directive(code, "#ifndef") {
             let sym = rest.split_whitespace().next().unwrap_or("");
-            cond_stack.push(parent_active && !macros.contains_key(sym));
+            cond_stack.push(parent_active && !sym.is_empty() && !macros.contains_key(sym));
             continue;
         }
-        if code == "#else" || code.starts_with("#else ") {
+        if strip_cpp_directive(code, "#else").is_some() {
             let n = cond_stack.len();
             if n > 0 {
                 let outer_ok = cond_stack[..n - 1].iter().all(|&b| b);
@@ -128,7 +242,7 @@ fn expand_topology_file(
             }
             continue;
         }
-        if code == "#endif" || code.starts_with("#endif ") {
+        if strip_cpp_directive(code, "#endif").is_some() {
             let _ = cond_stack.pop();
             continue;
         }
@@ -136,7 +250,7 @@ fn expand_topology_file(
             continue;
         }
 
-        if let Some(rest) = code.strip_prefix("#define") {
+        if let Some(rest) = strip_cpp_directive(code, "#define") {
             let mut parts = rest.split_whitespace();
             if let Some(name) = parts.next() {
                 let val: Vec<&str> = parts.collect();
@@ -144,7 +258,7 @@ fn expand_topology_file(
             }
             continue;
         }
-        if let Some(rest) = code.strip_prefix("#undef") {
+        if let Some(rest) = strip_cpp_directive(code, "#undef") {
             if let Some(name) = rest.split_whitespace().next() {
                 macros.remove(name);
             }
@@ -164,20 +278,35 @@ fn expand_topology_file(
             }
             let cand_cur = cur_dir.join(&inc);
             let cand_base = base_dir.join(&inc);
+            let mut resolved_ext = false;
             let resolved = if cand_cur.is_file() {
                 Some(cand_cur)
             } else if cand_base.is_file() {
                 Some(cand_base)
             } else {
-                None
+                let mut from_lib = None;
+                for sdir in search_dirs {
+                    let cand = sdir.join(&inc);
+                    if cand.is_file() {
+                        resolved_ext = true;
+                        from_lib = Some(cand);
+                        break;
+                    }
+                }
+                from_lib
             };
             if let Some(found) = resolved {
-                if !resolved_local.contains(&inc) {
+                if resolved_ext {
+                    if !external_ff.contains(&inc) {
+                        external_ff.push(inc.clone());
+                    }
+                } else if !resolved_local.contains(&inc) {
                     resolved_local.push(inc.clone());
                 }
                 expand_topology_file(
                     &found,
                     base_dir,
+                    search_dirs,
                     depth + 1,
                     active_stack,
                     macros,
@@ -196,7 +325,24 @@ fn expand_topology_file(
             continue;
         }
 
-        expanded_lines.push(code.to_string());
+        if code.starts_with('#') && strip_cpp_directive(code, "#pragma").is_none() {
+            return Err(CoreError::Validation(format!(
+                "非法拓扑预处理指令（缺少空格分隔或未知指令）: {code}"
+            )));
+        }
+
+        if code.starts_with('[') && code.ends_with(']') {
+            expanded_lines.push(code.to_string());
+        } else {
+            expanded_lines.push(expand_macro_tokens(code, macros));
+        }
+    }
+
+    if !cond_stack.is_empty() {
+        return Err(CoreError::Validation(format!(
+            "拓扑文件包含未闭合的 #ifdef/#ifndef 条件块: {}",
+            path.display()
+        )));
     }
 
     active_stack.pop();
@@ -208,6 +354,15 @@ pub fn audit_topology_preflight(
     structure_path: Option<&Path>,
     defines: &[String],
 ) -> Result<TopologyPreflightReport, CoreError> {
+    audit_topology_preflight_with_includes(top_path, structure_path, defines, &[])
+}
+
+pub fn audit_topology_preflight_with_includes(
+    top_path: &Path,
+    structure_path: Option<&Path>,
+    defines: &[String],
+    include_dirs: &[PathBuf],
+) -> Result<TopologyPreflightReport, CoreError> {
     validate_fs_path(top_path)?;
     if !top_path.is_file() {
         return Err(CoreError::Validation(format!(
@@ -216,11 +371,19 @@ pub fn audit_topology_preflight(
         )));
     }
     let base_dir = top_path.parent().unwrap_or_else(|| Path::new("."));
+    let search_dirs = collect_search_dirs(include_dirs);
     let mut macros: BTreeMap<String, String> = BTreeMap::new();
     for d in defines {
         let trimmed = d.trim();
         if !trimmed.is_empty() {
-            macros.insert(trimmed.to_string(), "1".to_string());
+            if let Some((k, v)) = trimmed.split_once('=') {
+                let key = k.trim();
+                if !key.is_empty() {
+                    macros.insert(key.to_string(), v.trim().to_string());
+                }
+            } else {
+                macros.insert(trimmed.to_string(), "1".to_string());
+            }
         }
     }
 
@@ -233,6 +396,7 @@ pub fn audit_topology_preflight(
     expand_topology_file(
         top_path,
         base_dir,
+        &search_dirs,
         0,
         &mut active_stack,
         &mut macros,
@@ -473,28 +637,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn evaluates_ifdef_macros_sums_net_charge_and_verifies_gro_atom_parity() {
+    fn evaluates_ifdef_macros_substitutes_define_values_and_resolves_gmxlib_dirs() {
         let dir = std::env::temp_dir().join(format!("gmx_top_lint_{}", std::process::id()));
+        let ext_ff_dir = dir.join("custom_gmxlib");
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(&ext_ff_dir).unwrap();
 
+        // External forcefield file located only in include_dirs / $GMXLIB
+        std::fs::write(
+            ext_ff_dir.join("cf_solvent.itp"),
+            "[ moleculetype ]\nCF 3\n[ atoms ]\n1 c3 1 CF C1 1 0.120 12.011\n2 cl 1 CF CL1 1 -0.120 35.453\n",
+        )
+        .unwrap();
+
+        // Test #define value substitution, backslash line continuation, and self-referential macro safety
         std::fs::write(
             dir.join("lig.itp"),
-            "[ moleculetype ]\nLIG 3\n[ atoms ]\n1 ca 1 LIG C1 1  0.600 12.011\n2 ca 1 LIG C2 1  0.400 12.011\n#ifdef EXTRA_NEGATIVE\n3 cl 1 LIG CL 1 -1.000 35.453\n#endif\n",
+            "#define SELF_REF SELF_REF\n#define Q_C1 0.600\n#define Q_C2 \\\n  0.400\n[ moleculetype ]\nLIG 3\n[ atoms ]\n1 ca 1 LIG C1 1  Q_C1 12.011\n2 ca 1 LIG C2 1  Q_C2 12.011\n#ifdef EXTRA_NEGATIVE\n3 cl 1 LIG CL 1 -1.000 35.453\n#endif\n",
         )
         .unwrap();
         let top = dir.join("topol.top");
         std::fs::write(
             &top,
-            "[ defaults ]\n1 2 yes 0.5 0.8333\n[ atomtypes ]\nca 6 12.011 0.0 A 0.34 0.36\ncl 17 35.453 0.0 A 0.44 0.41\n#include \"lig.itp\"\n[ system ]\nTest\n[ molecules ]\nLIG 2\n",
+            "[ defaults ]\n1 2 yes 0.5 0.8333\n[ atomtypes ]\nca 6 12.011 0.0 A 0.34 0.36\ncl 17 35.453 0.0 A 0.44 0.41\nc3 6 12.011 0.0 A 0.34 0.45\n#include \"lig.itp\"\n#include \"cf_solvent.itp\"\n[ system ]\nTest\n[ molecules ]\nLIG 2\nCF 3\n",
         )
         .unwrap();
 
-        // Without EXTRA_NEGATIVE: 2 * (+1.0 e) = +2.0 e, 4 atoms
-        let rep1 = audit_topology_preflight(&top, None, &[]).unwrap();
+        // Without EXTRA_NEGATIVE: LIG = 2 * 2 = 4 atoms (+2.0 e), CF = 3 * 2 = 6 atoms (0.0 e) -> 10 atoms, +2.0 e
+        let rep1 = audit_topology_preflight_with_includes(
+            &top,
+            None,
+            &[],
+            std::slice::from_ref(&ext_ff_dir),
+        )
+        .unwrap();
         assert!(rep1.passed);
-        assert_eq!(rep1.total_topology_atoms, 4);
+        assert_eq!(rep1.total_topology_atoms, 10);
         assert!((rep1.net_charge_e - 2.0).abs() < 1e-6);
+        assert!(rep1
+            .external_forcefield_includes
+            .contains(&"cf_solvent.itp".to_string()));
         assert!(!rep1.is_charge_neutral);
         assert!(rep1
             .counter_ion_hint
@@ -502,10 +684,24 @@ mod tests {
             .unwrap()
             .contains("2 个 CL"));
 
-        // With EXTRA_NEGATIVE defined: 2 * 0.0 e = 0.0 e, 6 atoms
-        let rep2 = audit_topology_preflight(&top, None, &["EXTRA_NEGATIVE".to_string()]).unwrap();
-        assert_eq!(rep2.total_topology_atoms, 6);
+        // With EXTRA_NEGATIVE defined: 12 atoms, 0.0 e (and #ifdefEXTRA_NEGATIVE must NOT trigger!)
+        let rep2 = audit_topology_preflight_with_includes(
+            &top,
+            None,
+            &["EXTRA_NEGATIVE".to_string()],
+            &[ext_ff_dir],
+        )
+        .unwrap();
+        assert_eq!(rep2.total_topology_atoms, 12);
         assert!(rep2.is_charge_neutral);
+
+        // Malformed glued directive `#ifdefEXTRA_NEGATIVE` must be rejected cleanly
+        let bad_top = dir.join("bad_glued.top");
+        std::fs::write(&bad_top, "#ifdefEXTRA_NEGATIVE\n[ system ]\nBad\n#endif\n").unwrap();
+        assert!(
+            audit_topology_preflight(&bad_top, None, &["EXTRA_NEGATIVE".to_string()],).is_err()
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

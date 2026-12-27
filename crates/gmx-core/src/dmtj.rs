@@ -187,9 +187,13 @@ pub fn read_dmtj_frame_angstrom(
     let step_u64 = u64::from_le_bytes([
         hdr[8], hdr[9], hdr[10], hdr[11], hdr[12], hdr[13], hdr[14], hdr[15],
     ]);
-    let time_ps = f64::from_le_bytes([
+    let time_ps_f64 = f64::from_le_bytes([
         hdr[16], hdr[17], hdr[18], hdr[19], hdr[20], hdr[21], hdr[22], hdr[23],
-    ]) as f32;
+    ]);
+    if !time_ps_f64.is_finite() {
+        return Err(CoreError::Validation("DMTJ 帧时间戳包含 NaN/Inf".into()));
+    }
+    let time_ps = time_ps_f64 as f32;
 
     let mut cell = [0.0f64; 6];
     for (i, slot) in cell.iter_mut().enumerate() {
@@ -209,6 +213,11 @@ pub fn read_dmtj_frame_angstrom(
         }
     }
     let n = u32::from_le_bytes([hdr[72], hdr[73], hdr[74], hdr[75]]) as usize;
+    if n > MAX_XTC_ATOMS {
+        return Err(CoreError::Validation(format!(
+            "DMTJ 单帧原子数 ({n}) 超出安全内存上限 ({MAX_XTC_ATOMS})，疑似磁盘轨迹被篡改或损坏"
+        )));
+    }
     // DynaMol stores diagonal=[lx, ly, lz] and tilt=[xy, xz, yz] in nm -> convert to 9-component Å lower-triangular vectors
     let box9_a = [
         (cell[0] * 10.0) as f32,
@@ -364,7 +373,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn streams_variable_atom_dmtj_v2_solvent_evaporation_frames() {
+    fn streams_variable_atom_dmtj_v2_solvent_evaporation_frames_and_guards_toctou_oom() {
         let dir = std::env::temp_dir().join(format!("gmx_dmtj_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -395,6 +404,16 @@ mod tests {
         assert_eq!(dec0.atom_count, 3);
         assert_eq!(dec1.atom_count, 2);
         assert!((dec1.coords_a[0] - 10.2).abs() < 0.01);
+
+        // Red-team TOCTOU simulation: overwrite frame 0 natoms header on disk to u32::MAX after indexing
+        let mut raw_bytes = std::fs::read(&dmtj).unwrap();
+        raw_bytes[8 + 72..8 + 76].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(&dmtj, raw_bytes).unwrap();
+        let mut mutated_file = File::open(&dmtj).unwrap();
+        assert!(
+            read_dmtj_frame_angstrom(&mut mutated_file, idx.version, &idx.frames[0], &sel).is_err()
+        );
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

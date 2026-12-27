@@ -196,6 +196,21 @@ def main() -> None:
             )
             assert st_415 == 415, f"Expected 415 on text/plain POST, got {st_415}"
 
+            # RT-01a: URL-encoded path traversal (%2e%2e%2f) & backslash injection (%5c) must return 403 Forbidden
+            st_trav, _ = http_req(port, "GET", "/%2e%2e/%2e%2e/Cargo.toml")
+            assert st_trav == 403, f"Expected 403 on percent-encoded traversal, got {st_trav}"
+            st_bslash, _ = http_req(port, "GET", "/assets%5c..%5cCargo.toml")
+            assert st_bslash == 403, f"Expected 403 on percent-encoded backslash, got {st_bslash}"
+
+            # RT-01b: DNS-rebinding forged Host header on loopback daemon must return 403 Forbidden
+            st_rebind, _ = http_req(
+                port,
+                "GET",
+                "/api/health",
+                headers={"Host": "evil.dns-rebind.attacker.example"},
+            )
+            assert st_rebind == 403, f"Expected 403 on DNS-rebinding Host header, got {st_rebind}"
+
             # 3. Seed built-in OPV demo workspace & exercise all new 0.4.1 scientific upgrades
             demo = rpc_call(port, token, "seed_demo_workspace_cmd", {"baseDir": tmp_root})
             demo_dir = Path(demo["demo_dir"])
@@ -240,6 +255,16 @@ def main() -> None:
                 port, token, "inspect_qc_couplings_cmd", {"workDir": str(demo_dir)}
             )
             assert len(qc_list) == 1 and qc_list[0]["molecule_name"] == "PM6", qc_list
+
+            mol_list = rpc_call(
+                port, token, "inspect_opv_molecules_cmd", {"workDir": str(demo_dir)}
+            )
+            assert len(mol_list) == 1 and mol_list[0]["schema"] == "opv.molecule.v1", mol_list
+
+            prov_rep = rpc_call(
+                port, token, "verify_provenance_cmd", {"workDir": str(demo_dir)}
+            )
+            assert prov_rep["passed"] is True and prov_rep["provenance"]["schema"] == "molforge.provenance.v1", prov_rep
             pipe = rpc_call(
                 port,
                 token,

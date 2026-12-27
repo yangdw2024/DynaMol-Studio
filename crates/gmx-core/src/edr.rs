@@ -16,6 +16,8 @@ const ENX_FRAME_MAGIC: i32 = -7777777;
 const ENX_MAX_VERSION: i32 = 5;
 const MAX_EDR_TERMS: usize = 512;
 const MAX_EDR_SUBBLOCK_ITEMS: usize = 16_000_000;
+const MAX_STRING_SUBBLOCK_ITEMS: usize = 65_536;
+const MAX_TOTAL_SUBBLOCKS_PER_FRAME: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EdrTermMeta {
@@ -194,6 +196,9 @@ fn read_enx_frame_header<R: Read>(
             return Err(CoreError::Validation(format!("未知 EDR 帧版本: {fver}")));
         }
         let t = xdr_req_f64(r)?;
+        if !t.is_finite() {
+            return Err(CoreError::Validation("EDR 帧时间戳包含 NaN/Inf".into()));
+        }
         let step = xdr_req_i64(r)?;
         let nsum = xdr_req_i32(r)?;
         if fver >= 3 {
@@ -240,6 +245,9 @@ fn read_enx_frame_header<R: Read>(
 
     for _ in 0..(nblock_i as usize) {
         if frame_version < 4 {
+            if subblocks.len() >= MAX_TOTAL_SUBBLOCKS_PER_FRAME {
+                return Err(CoreError::Validation("EDR 单帧总子块数超出安全上限".into()));
+            }
             let nr = xdr_req_i32(r)?;
             if nr < 0 || (nr as usize) > MAX_EDR_SUBBLOCK_ITEMS {
                 return Err(CoreError::Validation("EDR 旧版子块大小异常".into()));
@@ -248,13 +256,22 @@ fn read_enx_frame_header<R: Read>(
         } else {
             let _block_id = xdr_req_i32(r)?;
             let nsub = xdr_req_i32(r)?;
-            if !(0..=4096).contains(&nsub) {
-                return Err(CoreError::Validation("EDR 子块数量异常".into()));
+            if !(0..=4096).contains(&nsub)
+                || subblocks.len().saturating_add(nsub as usize) > MAX_TOTAL_SUBBLOCKS_PER_FRAME
+            {
+                return Err(CoreError::Validation(
+                    "EDR 单帧子块数量异常或超出上限".into(),
+                ));
             }
             for _ in 0..(nsub as usize) {
                 let typenr = xdr_req_i32(r)?;
                 let nr = xdr_req_i32(r)?;
-                if nr < 0 || (nr as usize) > MAX_EDR_SUBBLOCK_ITEMS {
+                let item_cap = if typenr == 5 {
+                    MAX_STRING_SUBBLOCK_ITEMS
+                } else {
+                    MAX_EDR_SUBBLOCK_ITEMS
+                };
+                if nr < 0 || (nr as usize) > item_cap {
                     return Err(CoreError::Validation("EDR 子块元素数超出安全上限".into()));
                 }
                 subblocks.push((typenr, nr as usize));
@@ -277,16 +294,38 @@ fn read_enx_frame_header<R: Read>(
     }))
 }
 
-fn skip_subblocks<R: Read + Seek>(r: &mut R, subblocks: &[(i32, usize)]) -> Result<(), CoreError> {
+fn skip_subblocks<R: Read + Seek>(
+    r: &mut R,
+    subblocks: &[(i32, usize)],
+    file_len: u64,
+) -> Result<(), CoreError> {
     for &(typenr, nr) in subblocks {
         match typenr {
             0 | 2 | 4 => {
-                let bytes = (nr as i64).saturating_mul(4);
-                r.seek(SeekFrom::Current(bytes))?;
+                let bytes = (nr as u64)
+                    .checked_mul(4)
+                    .ok_or_else(|| CoreError::Validation("EDR 32 位子块字节长度溢出".into()))?;
+                let cur = r.stream_position()?;
+                let end_pos = cur
+                    .checked_add(bytes)
+                    .filter(|&p| p <= file_len)
+                    .ok_or_else(|| {
+                        CoreError::Validation("EDR 子块载荷越过文件末尾（文件被截断或损坏）".into())
+                    })?;
+                r.seek(SeekFrom::Start(end_pos))?;
             }
             1 | 3 => {
-                let bytes = (nr as i64).saturating_mul(8);
-                r.seek(SeekFrom::Current(bytes))?;
+                let bytes = (nr as u64)
+                    .checked_mul(8)
+                    .ok_or_else(|| CoreError::Validation("EDR 64 位子块字节长度溢出".into()))?;
+                let cur = r.stream_position()?;
+                let end_pos = cur
+                    .checked_add(bytes)
+                    .filter(|&p| p <= file_len)
+                    .ok_or_else(|| {
+                        CoreError::Validation("EDR 子块载荷越过文件末尾（文件被截断或损坏）".into())
+                    })?;
+                r.seek(SeekFrom::Start(end_pos))?;
             }
             5 => {
                 for _ in 0..nr {
@@ -341,6 +380,7 @@ pub fn parse_edr_with_summary(
         )));
     }
     let file = File::open(path)?;
+    let file_len = file.metadata()?.len();
     let mut reader = BufReader::new(file);
     let (file_version, terms) = read_enx_names(&mut reader)?;
     let nre = terms.len();
@@ -349,15 +389,20 @@ pub fn parse_edr_with_summary(
 
     let mut cols: Vec<Vec<[f64; 2]>> = vec![Vec::new(); nre];
     let mut total_frames = 0usize;
+    let mut any_raw_frames = 0usize;
     let mut start_time_ps = 0.0f64;
     let mut end_time_ps = 0.0f64;
 
     loop {
+        let pos = reader.stream_position()?;
+        if pos >= file_len {
+            break;
+        }
         let hdr = match read_enx_frame_header(&mut reader, double_precision, Some(nre)) {
             Ok(Some(h)) => h,
             Ok(None) => break,
             Err(e) => {
-                if total_frames > 0 {
+                if any_raw_frames > 0 {
                     break; // Gracefully stop on trailing partial frame of an active mdrun
                 }
                 return Err(e);
@@ -389,10 +434,22 @@ pub fn parse_edr_with_summary(
             frame_vals.push(val);
         }
         if truncated {
+            if any_raw_frames == 0 {
+                return Err(CoreError::Validation("EDR 首帧能量数据被截断".into()));
+            }
             break;
         }
-        if skip_subblocks(&mut reader, &hdr.subblocks).is_err() {
+        if let Err(e) = skip_subblocks(&mut reader, &hdr.subblocks, file_len) {
+            if any_raw_frames == 0 {
+                return Err(e);
+            }
             break;
+        }
+        any_raw_frames += 1;
+
+        // Auxiliary pull/AWH/BAR histogram frames carry fr_nre == 0; only count thermodynamic scalar frames
+        if hdr.fr_nre == 0 {
+            continue;
         }
 
         if total_frames == 0 {
@@ -606,6 +663,38 @@ mod tests {
         assert!(sum_dp.double_precision);
         assert_eq!(sum_dp.total_frames, 1);
         assert!((xvg_dp.series[0].points[0][1] - (-11405.125)).abs() < 1e-6);
+
+        // Red-team test: crafted .edr with subblock claiming 10_000 doubles past EOF must fail cleanly
+        let edr_bad = dir.join("bad_subblock_eof.edr");
+        {
+            let mut w = Vec::new();
+            w.extend_from_slice(&ENX_HEADER_MAGIC.to_be_bytes());
+            w.extend_from_slice(&5i32.to_be_bytes());
+            w.extend_from_slice(&1i32.to_be_bytes());
+            xdr_write_string(&mut w, "Potential").unwrap();
+            xdr_write_string(&mut w, "kJ/mol").unwrap();
+            w.extend_from_slice(&(-2.0e10_f32).to_be_bytes());
+            w.extend_from_slice(&ENX_FRAME_MAGIC.to_be_bytes());
+            w.extend_from_slice(&5i32.to_be_bytes());
+            w.extend_from_slice(&0.0f64.to_be_bytes());
+            w.extend_from_slice(&0i64.to_be_bytes());
+            w.extend_from_slice(&0i32.to_be_bytes());
+            w.extend_from_slice(&1i64.to_be_bytes());
+            w.extend_from_slice(&0.002f64.to_be_bytes());
+            w.extend_from_slice(&1i32.to_be_bytes());
+            w.extend_from_slice(&0i32.to_be_bytes());
+            w.extend_from_slice(&1i32.to_be_bytes()); // nblock = 1
+            w.extend_from_slice(&4i32.to_be_bytes());
+            w.extend_from_slice(&1i32.to_be_bytes()); // nsub = 1
+            w.extend_from_slice(&1i32.to_be_bytes()); // Double
+            w.extend_from_slice(&10_000i32.to_be_bytes()); // claims 80_000 bytes past EOF!
+            w.extend_from_slice(&16i32.to_be_bytes());
+            w.extend_from_slice(&0i32.to_be_bytes());
+            w.extend_from_slice(&0i32.to_be_bytes());
+            w.extend_from_slice(&(-100.0f32).to_be_bytes());
+            std::fs::write(&edr_bad, w).unwrap();
+        }
+        assert!(parse_edr_with_summary(&edr_bad, 500).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

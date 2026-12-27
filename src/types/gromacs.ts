@@ -375,9 +375,46 @@ export interface RunBundleExportRequest {
 export interface RunBundleSummary {
   bundle_dir: string;
   bundle_json_path: string;
+  provenance_json_path?: string;
   workflow_json_path: string | null;
   included_itps: string[];
   bundle: DynamolRunBundle;
+}
+
+export interface OpvMoleculeV1 {
+  schema: string;
+  name: string;
+  role?: string | null;
+  smiles?: string | null;
+  polymer_smiles_v2?: string | null;
+  charge_method?: string | null;
+  forcefield?: string | null;
+  atom_count?: number | null;
+  net_charge?: number | null;
+  rel_file: string;
+}
+
+export interface MolforgeProvenanceV1 {
+  schema: string;
+  generator: string;
+  smiles_or_2d_sha256: string;
+  conformer_3d_xyz_sha256: string;
+  forcefield_itp_sha256: string;
+  mdp_sha256: string;
+  topology_top_sha256: string;
+  structure_file: string;
+  topology_file: string;
+  mdp_file: string;
+  itp_file_hashes: Record<string, string>;
+  created_at_utc: string;
+}
+
+export interface ProvenanceVerifyReport {
+  provenance_path: string;
+  passed: boolean;
+  checked_artifacts: number;
+  mismatches: string[];
+  provenance: MolforgeProvenanceV1;
 }
 
 export interface DualEngineRunRequest {

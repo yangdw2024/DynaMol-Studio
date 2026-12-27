@@ -10,3 +10,9 @@ docs/** linguist-vendored
 *.png binary
 *.gif binary
 *.zip binary
+*.xtc binary
+*.trr binary
+*.tpr binary
+*.edr binary
+*.dmtj binary
+*.cpt binary

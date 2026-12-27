@@ -40,4 +40,6 @@ gromacs/
 *.xtc
 *.trr
 *.edr
+*.dmtj
+*.cpt
 # Keep documentation and source

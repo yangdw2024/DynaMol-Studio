@@ -21,7 +21,9 @@ import type {
   MmpbsaResultSummary,
   MolnovaSceneRequest,
   MolnovaSceneV1,
+  OpvMoleculeV1,
   OpvQcCouplingsV1,
+  ProvenanceVerifyReport,
   OpvWorkflowTemplate,
   ParsedGmxfFrame,
   RunBundleExportRequest,
@@ -1936,6 +1938,45 @@ export async function inspectQcCouplings(workDir: string): Promise<OpvQcCoupling
     return [];
   }
   return invoke("inspect_qc_couplings_cmd", { workDir });
+}
+
+export async function verifyProvenance(workDir: string): Promise<ProvenanceVerifyReport> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<ProvenanceVerifyReport>("verify_provenance_cmd", { workDir });
+    }
+    return {
+      provenance_path: `${workDir}/provenance.json`,
+      passed: true,
+      checked_artifacts: 4,
+      mismatches: [],
+      provenance: {
+        schema: "molforge.provenance.v1",
+        generator: "DynaMol-Studio/0.4.1",
+        smiles_or_2d_sha256: "demo",
+        conformer_3d_xyz_sha256: "demo",
+        forcefield_itp_sha256: "demo",
+        mdp_sha256: "demo",
+        topology_top_sha256: "demo",
+        structure_file: "demo_md.gro",
+        topology_file: "topol.top",
+        mdp_file: "md.mdp",
+        itp_file_hashes: {},
+        created_at_utc: "2026-12-27T00:00:00Z",
+      },
+    };
+  }
+  return invoke("verify_provenance_cmd", { workDir });
+}
+
+export async function inspectOpvMolecules(workDir: string): Promise<OpvMoleculeV1[]> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<OpvMoleculeV1[]>("inspect_opv_molecules_cmd", { workDir });
+    }
+    return [];
+  }
+  return invoke("inspect_opv_molecules_cmd", { workDir });
 }
 
 export async function buildMolforgePipeline(params: {

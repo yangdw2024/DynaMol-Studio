@@ -18,13 +18,14 @@ jobs:
   verify-cross-platform:
     name: Verify (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         os:
           - windows-latest
           - ubuntu-22.04
-          - macos-latest
+          - macos-14
 
     steps:
       - name: Checkout repository
@@ -94,6 +95,7 @@ jobs:
   real-gmx-physics-e2e:
     name: Real GROMACS Physics & Daemon E2E (ubuntu-22.04)
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -139,4 +141,3 @@ jobs:
             --dist-dir dist \
             --require-real-gmx \
             --gmx-bin gmx
-

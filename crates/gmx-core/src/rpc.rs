@@ -21,8 +21,9 @@ use crate::{
     ecosystem::{
         build_cloud_muse_script, build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
         build_molforge_opv_pipeline, build_molnova_command, export_dynamol_run_bundle,
-        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_qc_couplings_dir,
-        DualEngineRunRequest, MdEngineKind, MolnovaSceneRequest, RunBundleExportRequest,
+        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_molecules_dir,
+        inspect_opv_qc_couplings_dir, verify_molforge_provenance, DualEngineRunRequest,
+        MdEngineKind, MolnovaSceneRequest, RunBundleExportRequest,
     },
     edr::inspect_edr_summary,
     jobs::Jobs,
@@ -49,7 +50,7 @@ use crate::{
         decode_text_bytes, probe_environment, read_text_file_bounded, validate_cli_arg,
         validate_fs_path, validate_studio_job_program, MAX_TEXT_READ_BYTES,
     },
-    topology_lint::audit_topology_preflight,
+    topology_lint::audit_topology_preflight_with_includes,
     validation::{
         extract_grompp_warnings, load_structure_for_3d, parse_gro_preview,
         record_maxwarn_override_manifest, validate_gro_structure, validate_md_log,
@@ -204,13 +205,33 @@ pub async fn dispatch_studio_rpc(
                         .collect()
                 })
                 .unwrap_or_default();
-            audit_topology_preflight(
+            let include_dirs: Vec<std::path::PathBuf> =
+                get_val(args, "includeDirs", "include_dirs")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(|x| x.as_str().map(|s| std::path::PathBuf::from(s.trim())))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            audit_topology_preflight_with_includes(
                 Path::new(str_arg("topPath", "top_path")),
                 opt_str("structurePath", "structure_path").map(Path::new),
                 &defines,
+                &include_dirs,
             )
             .map_err(|e| e.to_string())
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
+        "verify_provenance_cmd" => {
+            verify_molforge_provenance(Path::new(str_arg("workDir", "work_dir")))
+                .map_err(|e| e.to_string())
+                .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
+        "inspect_opv_molecules_cmd" => {
+            inspect_opv_molecules_dir(Path::new(str_arg("workDir", "work_dir")))
+                .map_err(|e| e.to_string())
+                .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "inspect_qc_couplings_cmd" => {
             inspect_opv_qc_couplings_dir(Path::new(str_arg("workDir", "work_dir")))

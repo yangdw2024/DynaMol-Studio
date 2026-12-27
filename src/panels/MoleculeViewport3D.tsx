@@ -344,6 +344,8 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
       const res = await loadStructure3D(fullPath, 4500);
       liveBox9ARef.current = null;
       liveZBoundsARef.current = null;
+      activeFrameAtomsRef.current = null;
+      setActiveFrameAtoms(null);
       setLiveBoxNm(null);
       setData(res);
       onLog(
@@ -603,12 +605,18 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
     const attach = async () => {
       setIsPlaying(false);
       frameCacheRef.current.clear();
+      activeFrameAtomsRef.current = null;
+      setActiveFrameAtoms(null);
       if (sessionIdRef.current) {
         void closeXtcSession(sessionIdRef.current);
         sessionIdRef.current = null;
       }
       if (!activeXtcFile || !activeStructureFile) {
         setXtcSession(null);
+        if (viewerRef.current && modelRef.current) {
+          applyModelStyles(viewerRef.current, false);
+          viewerRef.current.render();
+        }
         return;
       }
       try {

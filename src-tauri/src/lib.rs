@@ -17,9 +17,10 @@ use gmx_core::{
     ecosystem::{
         build_cloud_muse_script, build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
         build_molforge_opv_pipeline, build_molnova_command, export_dynamol_run_bundle,
-        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_qc_couplings_dir,
-        DualEngineRunRequest, DynamolRunBundle, MdEngineKind, MolnovaSceneRequest, MolnovaSceneV1,
-        OpvQcCouplingsV1, RunBundleExportRequest, RunBundleSummary,
+        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_molecules_dir,
+        inspect_opv_qc_couplings_dir, verify_molforge_provenance, DualEngineRunRequest,
+        DynamolRunBundle, MdEngineKind, MolnovaSceneRequest, MolnovaSceneV1, OpvMoleculeV1,
+        OpvQcCouplingsV1, ProvenanceVerifyReport, RunBundleExportRequest, RunBundleSummary,
     },
     edr::{inspect_edr_summary, EdrFileSummary},
     mdp::{
@@ -1115,6 +1116,16 @@ fn inspect_qc_couplings_cmd(work_dir: String) -> Result<Vec<OpvQcCouplingsV1>, S
 }
 
 #[tauri::command]
+fn verify_provenance_cmd(work_dir: String) -> Result<ProvenanceVerifyReport, String> {
+    verify_molforge_provenance(Path::new(&work_dir)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn inspect_opv_molecules_cmd(work_dir: String) -> Result<Vec<OpvMoleculeV1>, String> {
+    inspect_opv_molecules_dir(Path::new(&work_dir)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn build_molforge_pipeline_cmd(
     work_dir: String,
     dynamol_exe: String,
@@ -1224,6 +1235,8 @@ pub fn run() {
             inspect_edr_cmd,
             audit_topology_cmd,
             inspect_qc_couplings_cmd,
+            verify_provenance_cmd,
+            inspect_opv_molecules_cmd,
             build_molforge_pipeline_cmd,
             invoke_studio_rpc_cmd,
         ])

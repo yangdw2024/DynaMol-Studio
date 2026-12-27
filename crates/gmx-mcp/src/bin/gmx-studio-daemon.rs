@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use gmx_core::{
     jobs::Jobs,
@@ -19,10 +20,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 const MAX_HTTP_REQ_BYTES: usize = 8 * 1024 * 1024;
+const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct DaemonState {
     dist_dir: PathBuf,
     auth_token: Option<String>,
+    is_loopback_bind: bool,
+    allow_lan: bool,
     rpc: StudioRpcState,
 }
 
@@ -48,6 +52,21 @@ fn extract_origin_authority(origin: &str) -> Option<&str> {
     } else {
         Some(authority)
     }
+}
+
+fn is_loopback_host_header(raw_host: &str) -> bool {
+    let trimmed = raw_host.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let host_only = if let Some(rest) = trimmed.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("")
+    } else {
+        trimmed.split(':').next().unwrap_or("")
+    };
+    host_only.eq_ignore_ascii_case("127.0.0.1")
+        || host_only.eq_ignore_ascii_case("localhost")
+        || host_only == "::1"
 }
 
 #[derive(Deserialize)]
@@ -108,7 +127,8 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let addr: SocketAddr = format!("{host}:{port}").parse()?;
-    if !addr.ip().is_loopback() && (!allow_lan || auth_token.is_none()) {
+    let is_loopback_bind = addr.ip().is_loopback();
+    if !is_loopback_bind && (!allow_lan || auth_token.is_none()) {
         anyhow::bail!(
             "Security gate: non-loopback bind ({addr}) requires BOTH --allow-lan and --token / GMX_STUDIO_TOKEN"
         );
@@ -117,6 +137,8 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(DaemonState {
         dist_dir,
         auth_token,
+        is_loopback_bind,
+        allow_lan,
         rpc: StudioRpcState {
             jobs: Jobs::with_shared_default(None),
             xtc: XtcSessionRegistry::default(),
@@ -135,7 +157,27 @@ async fn main() -> anyhow::Result<()> {
     }
 }
 
-fn percent_decode(input: &str) -> String {
+fn percent_decode_path(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn percent_decode_query(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -166,13 +208,25 @@ fn parse_query_params(query: &str) -> HashMap<String, String> {
             continue;
         }
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-        map.insert(percent_decode(k), percent_decode(v));
+        map.insert(percent_decode_query(k), percent_decode_query(v));
     }
     map
 }
 
-async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> anyhow::Result<()> {
-    let mut buf = Vec::with_capacity(65_536);
+enum ReadOutcome {
+    EmptyEof,
+    PayloadTooLarge(&'static [u8]),
+    Complete {
+        hdr_end: usize,
+        expected_body_len: usize,
+    },
+    Incomplete,
+}
+
+async fn read_http_request(
+    stream: &mut TcpStream,
+    buf: &mut Vec<u8>,
+) -> std::io::Result<ReadOutcome> {
     let mut chunk = [0u8; 32_768];
     let mut hdr_end_opt: Option<usize> = None;
     let mut expected_body_len: usize = 0;
@@ -181,18 +235,14 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
         let n = stream.read(&mut chunk).await?;
         if n == 0 {
             if buf.is_empty() {
-                return Ok(());
+                return Ok(ReadOutcome::EmptyEof);
             }
             break;
         }
         if buf.len() + n > MAX_HTTP_REQ_BYTES {
-            return write_http(
-                &mut stream,
-                400,
-                "application/json",
+            return Ok(ReadOutcome::PayloadTooLarge(
                 b"{\"error\":\"payload exceeds 8 MiB limit\"}",
-            )
-            .await;
+            ));
         }
         buf.extend_from_slice(&chunk[..n]);
 
@@ -211,28 +261,60 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
         }
         if let Some(he) = hdr_end_opt {
             if expected_body_len > MAX_HTTP_REQ_BYTES {
-                return write_http(
-                    &mut stream,
-                    400,
-                    "application/json",
+                return Ok(ReadOutcome::PayloadTooLarge(
                     b"{\"error\":\"content-length exceeds 8 MiB limit\"}",
-                )
-                .await;
+                ));
             }
             if buf.len() >= he + 4 + expected_body_len {
-                break;
+                return Ok(ReadOutcome::Complete {
+                    hdr_end: he,
+                    expected_body_len,
+                });
             }
         }
     }
 
-    let Some(hdr_end) = hdr_end_opt else {
-        return write_http(
-            &mut stream,
-            400,
-            "application/json",
-            b"{\"error\":\"malformed HTTP headers\"}",
-        )
-        .await;
+    match hdr_end_opt {
+        Some(he) if buf.len() >= he + 4 + expected_body_len => Ok(ReadOutcome::Complete {
+            hdr_end: he,
+            expected_body_len,
+        }),
+        _ => Ok(ReadOutcome::Incomplete),
+    }
+}
+
+async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> anyhow::Result<()> {
+    let mut buf = Vec::with_capacity(65_536);
+    let read_res =
+        tokio::time::timeout(HTTP_READ_TIMEOUT, read_http_request(&mut stream, &mut buf)).await;
+    let (hdr_end, expected_body_len) = match read_res {
+        Err(_) => {
+            return write_http(
+                &mut stream,
+                408,
+                "application/json",
+                b"{\"error\":\"HTTP request read timeout\"}",
+            )
+            .await;
+        }
+        Ok(Err(e)) => return Err(e.into()),
+        Ok(Ok(ReadOutcome::EmptyEof)) => return Ok(()),
+        Ok(Ok(ReadOutcome::PayloadTooLarge(msg))) => {
+            return write_http(&mut stream, 400, "application/json", msg).await;
+        }
+        Ok(Ok(ReadOutcome::Incomplete)) => {
+            return write_http(
+                &mut stream,
+                400,
+                "application/json",
+                b"{\"error\":\"malformed or truncated HTTP request\"}",
+            )
+            .await;
+        }
+        Ok(Ok(ReadOutcome::Complete {
+            hdr_end,
+            expected_body_len,
+        })) => (hdr_end, expected_body_len),
     };
 
     let header_str = String::from_utf8_lossy(&buf[..hdr_end]);
@@ -245,7 +327,13 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
     let mut parts = req_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let raw_target = parts.next().unwrap_or("/");
-    let (url_path, query_str) = raw_target.split_once('?').unwrap_or((raw_target, ""));
+    let (raw_url_path, query_str) = raw_target.split_once('?').unwrap_or((raw_target, ""));
+    let decoded_path = percent_decode_path(raw_url_path);
+
+    if decoded_path.contains('\0') || decoded_path.contains('\\') {
+        return write_http(&mut stream, 403, "text/plain", b"Forbidden").await;
+    }
+    let url_path = decoded_path.as_str();
 
     if method == "OPTIONS" {
         return write_http(
@@ -277,6 +365,20 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
             } else if key.eq_ignore_ascii_case("authorization") {
                 bearer_hdr = val.strip_prefix("Bearer ").map(str::trim);
             }
+        }
+    }
+
+    // GATE-04 DNS-rebinding defense: loopback bind rejects non-loopback Host headers
+    if state.is_loopback_bind && !state.allow_lan {
+        let host_ok = host_hdr.map(is_loopback_host_header).unwrap_or(false);
+        if !host_ok {
+            return write_http(
+                &mut stream,
+                403,
+                "application/json",
+                b"{\"ok\":false,\"error\":\"Host header rejected (DNS rebinding guard)\"}",
+            )
+            .await;
         }
     }
 
@@ -405,6 +507,14 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
         }
         let candidate = state.dist_dir.join(rel_path);
         let serve_path = if candidate.is_file() {
+            if let (Ok(dist_canon), Ok(cand_canon)) = (
+                std::fs::canonicalize(&state.dist_dir),
+                std::fs::canonicalize(&candidate),
+            ) {
+                if !cand_canon.starts_with(&dist_canon) {
+                    return write_http(&mut stream, 403, "text/plain", b"Forbidden").await;
+                }
+            }
             candidate
         } else {
             state.dist_dir.join("index.html")
@@ -449,6 +559,7 @@ async fn write_http(
         401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
+        408 => "Request Timeout",
         415 => "Unsupported Media Type",
         _ => "Internal Server Error",
     };

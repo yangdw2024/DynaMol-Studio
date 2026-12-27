@@ -9,8 +9,9 @@ use gmx_core::{
     ecosystem::{
         build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
         build_molforge_opv_pipeline, build_molnova_command, export_dynamol_run_bundle,
-        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_qc_couplings_dir,
-        DualEngineRunRequest, MdEngineKind, MolnovaSceneRequest, RunBundleExportRequest,
+        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_molecules_dir,
+        inspect_opv_qc_couplings_dir, verify_molforge_provenance, DualEngineRunRequest,
+        MdEngineKind, MolnovaSceneRequest, RunBundleExportRequest,
     },
     edr::parse_edr_with_summary,
     jobs::{execution_report, Jobs},
@@ -1015,9 +1016,23 @@ impl GmxMcpServer {
     ) -> Result<CallToolResult, McpError> {
         let dir = Path::new(&params.workspace_dir);
         let action = params.action.as_deref().unwrap_or("export");
+        if action.eq_ignore_ascii_case("verify") {
+            return match verify_molforge_provenance(dir) {
+                Ok(rep) => Ok(CallToolResult::success(vec![Content::json(rep)?])),
+                Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            };
+        }
         if action.eq_ignore_ascii_case("inspect") {
             return match inspect_dynamol_run_bundle(dir) {
-                Ok(b) => Ok(CallToolResult::success(vec![Content::json(b)?])),
+                Ok(b) => {
+                    let prov = verify_molforge_provenance(dir).ok();
+                    Ok(CallToolResult::success(vec![Content::json(
+                        serde_json::json!({
+                            "bundle": b,
+                            "provenance_audit": prov,
+                        }),
+                    )?]))
+                }
                 Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
             };
         }
@@ -1264,13 +1279,19 @@ impl GmxMcpServer {
                 let qc_sidecars = ws_dir
                     .and_then(|d| inspect_opv_qc_couplings_dir(d).ok())
                     .unwrap_or_default();
+                let opv_molecules = ws_dir
+                    .and_then(|d| inspect_opv_molecules_dir(d).ok())
+                    .unwrap_or_default();
+                let provenance_audit = ws_dir.and_then(|d| verify_molforge_provenance(d).ok());
                 let pipeline_preview = ws_dir
                     .filter(|_| !qc_sidecars.is_empty())
                     .and_then(|d| build_molforge_opv_pipeline(d, "dynamol", "cuda", 8).ok());
                 Ok(CallToolResult::success(vec![Content::json(
                     serde_json::json!({
                         "topology_audit": report,
+                        "opv_molecules": opv_molecules,
                         "qc_couplings_sidecars": qc_sidecars,
+                        "provenance_audit": provenance_audit,
                         "molforge_dynamol_pipeline": pipeline_preview,
                     }),
                 )?]))

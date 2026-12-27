@@ -62,6 +62,20 @@ const STRUCTURE_TOOLS: ToolPreset[] = [
   { key: "packmol", label: "Packmol 建盒", defaultIn: "packmol.inp", defaultOut: "packed.pdb", inFlag: "<", outFlag: "", defaultArgs: "", needsOut: false },
 ];
 
+export function joinWorkspacePath(base: string, target: string): string {
+  const cleanTarget = target.trim();
+  if (!cleanTarget) return base.replace(/[\\/]+$/, "");
+  if (
+    /^[a-zA-Z]:[\\/]/.test(cleanTarget) ||
+    cleanTarget.startsWith("/") ||
+    cleanTarget.startsWith("\\\\")
+  ) {
+    return cleanTarget;
+  }
+  const cleanBase = base.replace(/[\\/]+$/, "");
+  return cleanBase ? `${cleanBase}/${cleanTarget}` : cleanTarget;
+}
+
 function tokenizeCliArgs(raw: string): string[] {
   const tokens: string[] = [];
   let current = "";
@@ -166,10 +180,7 @@ export const StructureTab: React.FC<StructureTabProps> = ({
       onLog("stderr", "Packmol 执行失败：请指定输入脚本文件（如 packmol.inp）");
       return;
     }
-    const fullInpPath =
-      /^[a-zA-Z]:[\\/]/.test(targetInp) || targetInp.startsWith("/")
-        ? targetInp
-        : `${workDir.replace(/[\\/]+$/, "")}/${targetInp}`;
+    const fullInpPath = joinWorkspacePath(workDir, targetInp);
     try {
       const inpContent = await readFile(fullInpPath);
       if (!inpContent.trim()) {
@@ -189,10 +200,7 @@ export const StructureTab: React.FC<StructureTabProps> = ({
 
   const handleMergeItp = async () => {
     const topClean = mergeTopFile.trim() || "topol.top";
-    const fullTop =
-      /^[a-zA-Z]:[\\/]/.test(topClean) || topClean.startsWith("/")
-        ? topClean
-        : `${workDir.replace(/[\\/]+$/, "")}/${topClean}`;
+    const fullTop = joinWorkspacePath(workDir, topClean);
     try {
       await integrateItpIntoTop({
         topPath: fullTop,
@@ -304,7 +312,7 @@ export const StructureTab: React.FC<StructureTabProps> = ({
             type="button"
             onClick={async () => {
               const target = inFile.endsWith(".gro") ? inFile : outFile || inFile;
-              const res = await validateGro(`${workDir}/${target}`);
+              const res = await validateGro(joinWorkspacePath(workDir, target));
               setValResult(res);
               onLog("system", `GRO 校验 [${res.status}]: ${res.summary}`);
             }}
@@ -374,7 +382,7 @@ export const StructureTab: React.FC<StructureTabProps> = ({
         </div>
       </div>
 
-      {/* Scientific Log Audit */}
+      {/* Pure-Rust Topology Preflight & Net-Charge Audit */}
       <div className="gmx-section space-y-3">
         <div className="font-semibold text-sm flex items-center gap-2">
           <FileCheck2 className="w-4 h-4" style={{ color: "var(--accent)" }} />
@@ -396,7 +404,7 @@ export const StructureTab: React.FC<StructureTabProps> = ({
           <button
             type="button"
             onClick={async () => {
-              const res = await validateLog(`${workDir}/${logFile}`);
+              const res = await validateLog(joinWorkspacePath(workDir, logFile));
               setValResult(res);
               onLog("system", `LOG 校验 [${res.status}]: ${res.summary}`);
             }}
@@ -458,8 +466,10 @@ const TopologyAuditCard: React.FC<{
         .map((s) => s.trim().replace(/^-D/, ""))
         .filter(Boolean);
       const res = await auditTopologyPreflight({
-        topPath: `${workDir}/${auditTop.trim() || "topol.top"}`,
-        structurePath: auditStruct.trim() ? `${workDir}/${auditStruct.trim()}` : null,
+        topPath: joinWorkspacePath(workDir, auditTop.trim() || "topol.top"),
+        structurePath: auditStruct.trim()
+          ? joinWorkspacePath(workDir, auditStruct.trim())
+          : null,
         defines,
       });
       setReport(res);
@@ -561,4 +571,3 @@ const TopologyAuditCard: React.FC<{
     </div>
   );
 };
-

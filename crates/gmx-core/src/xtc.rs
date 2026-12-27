@@ -531,6 +531,10 @@ impl XtcSessionRegistry {
         topology_path: Option<&Path>,
         max_solvent_atoms: usize,
     ) -> Result<XtcTrajectorySummary, CoreError> {
+        validate_fs_path(xtc_path)?;
+        if let Some(tp) = topology_path {
+            validate_fs_path(tp)?;
+        }
         let is_dmtj = is_dmtj_file(xtc_path);
         let (format, xtc_natoms, min_atoms_in_traj, has_variable_atoms, frames, backend) =
             if is_dmtj {
@@ -1238,6 +1242,30 @@ end structure
         serde_json::to_string_pretty(&qc_json)?,
     )?;
 
+    let mol_json = serde_json::json!({
+        "schema": "opv.molecule.v1",
+        "name": "PM6",
+        "role": "donor",
+        "smiles": "Cc1cc2c(s1)-c1sc(C)cc1C2=O",
+        "polymer_smiles_v2": "[*]c1sc(-c2ccc(F)c(C(=O)OCC)c2)cc1[*]",
+        "charge_method": "resp",
+        "forcefield": "GAFF2",
+        "atom_count": 8,
+        "net_charge": 0
+    });
+    fs::write(
+        demo_dir.join("pm6.molecule.json"),
+        serde_json::to_string_pretty(&mol_json)?,
+    )?;
+
+    let _ = crate::ecosystem::write_molforge_provenance(
+        &demo_dir,
+        "demo_md.gro",
+        "topol.top",
+        "md.mdp",
+        Some("Cc1cc2c(s1)-c1sc(C)cc1C2=O"),
+    )?;
+
     Ok(DemoWorkspaceSummary {
         demo_dir: demo_dir.display().to_string(),
         structure_gro: "demo_md.gro".into(),
@@ -1249,6 +1277,8 @@ end structure
             "demo_md.edr".into(),
             "demo_evap.dmtj".into(),
             "pm6.qc_couplings.json".into(),
+            "pm6.molecule.json".into(),
+            "provenance.json".into(),
             "topol.top".into(),
             "chcl3.itp".into(),
             "em.mdp".into(),
