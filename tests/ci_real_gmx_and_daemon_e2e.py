@@ -417,7 +417,7 @@ def main() -> None:
                         gmx_resolved,
                         str(demo_dir),
                         "live_ci.tpr",
-                        "Succeeded",
+                        "succeeded",
                     ],
                     cwd=REPO_ROOT,
                     capture_output=True,
