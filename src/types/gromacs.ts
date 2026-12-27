@@ -210,13 +210,16 @@ export interface XtcTrajectorySummary {
   session_id: string;
   file_name: string;
   xtc_path: string;
+  format?: "xtc" | "dmtj" | string;
   total_atoms_in_xtc: number;
+  min_atoms_in_traj?: number;
+  has_variable_atoms?: boolean;
   streamed_atoms: number;
   total_frames: number;
   start_time_ps: number;
   end_time_ps: number;
   median_dt_ps: number;
-  match_mode: "full_matched" | "dry_solute_matched" | "raw_xtc" | string;
+  match_mode: "full_matched" | "dry_solute_matched" | "raw_xtc" | "raw_dmtj" | string;
   matched_pdb_data: string | null;
 }
 
@@ -531,3 +534,81 @@ export interface OpvWorkflowTemplate {
   gate_criteria: string[];
   downstream_deliverables: string[];
 }
+
+export interface EdrTermMeta {
+  index: number;
+  name: string;
+  unit: string;
+}
+
+export interface EdrFileSummary {
+  file_name: string;
+  file_version: number;
+  double_precision: boolean;
+  total_frames: number;
+  start_time_ps: number;
+  end_time_ps: number;
+  terms: EdrTermMeta[];
+}
+
+export interface MoleculeChargeSummary {
+  name: string;
+  count: number;
+  atoms_per_mol: number;
+  charge_per_mol_e: number;
+  subtotal_atoms: number;
+  subtotal_charge_e: number;
+}
+
+export interface TopologyPreflightReport {
+  top_file: string;
+  passed: boolean;
+  directive_order_ok: boolean;
+  defined_atomtypes_count: number;
+  total_topology_atoms: number;
+  structure_atoms: number | null;
+  atom_count_matched: boolean | null;
+  net_charge_e: number;
+  is_charge_neutral: boolean;
+  counter_ion_hint: string | null;
+  resolved_local_includes: string[];
+  external_forcefield_includes: string[];
+  missing_local_includes: string[];
+  undefined_molecules: string[];
+  molecule_summaries: MoleculeChargeSummary[];
+  warnings: string[];
+}
+
+export interface OpvDihedralFit {
+  ai: number;
+  aj: number;
+  ak: number;
+  al: number;
+  rb_coeffs_kj_mol: number[];
+  rmse_kj_mol?: number | null;
+  source?: string | null;
+}
+
+export interface OpvQcCouplingsV1 {
+  schema: string;
+  molecule_name: string;
+  engine: string;
+  engine_version?: string | null;
+  method: string;
+  charge_model: string;
+  atomic_charges: number[];
+  dihedral_fits: OpvDihedralFit[];
+  total_energy_hartree?: number | null;
+  homo_ev?: number | null;
+  lumo_ev?: number | null;
+  gap_ev?: number | null;
+  dipole_debye?: number | null;
+  lambda_hole_ev?: number | null;
+  lambda_electron_ev?: number | null;
+  v_hole_mev?: number | null;
+  v_electron_mev?: number | null;
+  fchk_path?: string | null;
+  notes?: string | null;
+  rel_file: string;
+}
+

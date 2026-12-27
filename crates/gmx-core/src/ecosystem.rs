@@ -1023,6 +1023,218 @@ pub fn build_molnova_command(
     }
 }
 
+// ── Contract 5: `opv.qc_couplings.v1` (MolForge v0.13.0 / CalChem Sidecar) ──
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpvDihedralFit {
+    pub ai: usize,
+    pub aj: usize,
+    pub ak: usize,
+    pub al: usize,
+    pub rb_coeffs_kj_mol: [f64; 6],
+    #[serde(default)]
+    pub rmse_kj_mol: Option<f64>,
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OpvQcCouplingsV1 {
+    pub schema: String,
+    pub molecule_name: String,
+    pub engine: String,
+    #[serde(default)]
+    pub engine_version: Option<String>,
+    pub method: String,
+    pub charge_model: String,
+    pub atomic_charges: Vec<f64>,
+    #[serde(default)]
+    pub dihedral_fits: Vec<OpvDihedralFit>,
+    #[serde(default)]
+    pub total_energy_hartree: Option<f64>,
+    #[serde(default)]
+    pub homo_ev: Option<f64>,
+    #[serde(default)]
+    pub lumo_ev: Option<f64>,
+    #[serde(default)]
+    pub gap_ev: Option<f64>,
+    #[serde(default)]
+    pub dipole_debye: Option<f64>,
+    #[serde(default)]
+    pub lambda_hole_ev: Option<f64>,
+    #[serde(default)]
+    pub lambda_electron_ev: Option<f64>,
+    #[serde(default)]
+    pub v_hole_mev: Option<f64>,
+    #[serde(default)]
+    pub v_electron_mev: Option<f64>,
+    #[serde(default)]
+    pub fchk_path: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub rel_file: String,
+}
+
+impl OpvQcCouplingsV1 {
+    pub fn net_charge_e(&self) -> f64 {
+        let sum: f64 = self.atomic_charges.iter().sum();
+        (sum * 1.0e6).round() / 1.0e6
+    }
+}
+
+pub fn inspect_opv_qc_couplings_dir(work_dir: &Path) -> Result<Vec<OpvQcCouplingsV1>, CoreError> {
+    validate_fs_path(work_dir)?;
+    if !work_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::new();
+    let scan_dirs: [(&str, PathBuf); 3] = [
+        ("", work_dir.to_path_buf()),
+        ("itp/", work_dir.join("itp")),
+        ("outputs/", work_dir.join("outputs")),
+    ];
+
+    for (prefix, dir) in &scan_dirs {
+        let Ok(entries) = fs::read_dir(dir) else {
+            continue;
+        };
+        let mut paths: Vec<PathBuf> = entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|x| x.to_str())
+                        .map(|s| s.eq_ignore_ascii_case("json"))
+                        .unwrap_or(false)
+            })
+            .collect();
+        paths.sort();
+
+        for p in paths {
+            let fname = p
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_string();
+            if fname == "bundle.json"
+                || fname == "workflow.json"
+                || fname == "molnova_scene.json"
+                || fname == "simulation_manifest.json"
+            {
+                continue;
+            }
+            let Ok(raw) = read_text_file_bounded(&p, MAX_TEXT_READ_BYTES) else {
+                continue;
+            };
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            let is_qc_schema = val
+                .get("schema")
+                .and_then(|v| v.as_str())
+                .map(|s| s == "opv.qc_couplings.v1")
+                .unwrap_or(false);
+            if !is_qc_schema {
+                continue;
+            }
+            let mut parsed: OpvQcCouplingsV1 = serde_json::from_value(val)?;
+            if parsed.atomic_charges.is_empty() {
+                return Err(CoreError::Validation(format!(
+                    "opv.qc_couplings.v1 ({fname}) 的 atomic_charges 数组不能为空"
+                )));
+            }
+            parsed.rel_file = format!("{prefix}{fname}");
+            results.push(parsed);
+        }
+    }
+    Ok(results)
+}
+
+/// Build an end-to-end 1-click MolForge (`bundle.json` + `*.qc_couplings.json`) -> DynaMol MD ->
+/// Morphology (`analyze --task all`) -> KPM-TLT Charge Transport (`transport --couplings ...`) pipeline.
+pub fn build_molforge_opv_pipeline(
+    work_dir: &Path,
+    dynamol_exe: &str,
+    device: &str,
+    ntomp: usize,
+) -> Result<Vec<CommandSpec>, CoreError> {
+    validate_fs_path(work_dir)?;
+    validate_engine_executable_path("dynamol", dynamol_exe, Some(work_dir))?;
+
+    let bundle_opt = inspect_dynamol_run_bundle(work_dir)?;
+    let qc_list = inspect_opv_qc_couplings_dir(work_dir)?;
+
+    let (gro, top, mdp, traj_out, wf_opt) = if let Some(ref b) = bundle_opt {
+        (
+            b.structure_gro.clone(),
+            b.topology_top.clone(),
+            b.mdp_file.clone(),
+            b.trajectory_out.clone(),
+            b.workflow_file.clone(),
+        )
+    } else {
+        (
+            "demo_md.gro".into(),
+            "topol.top".into(),
+            "md.mdp".into(),
+            "outputs/traj.dmtj".into(),
+            None,
+        )
+    };
+
+    let md_req = DualEngineRunRequest {
+        engine: MdEngineKind::Dynamol,
+        executable: dynamol_exe.trim().to_string(),
+        gro,
+        top: top.clone(),
+        mdp,
+        deffnm: "opv_film".into(),
+        is_em: false,
+        maxwarn: Some(0),
+        device: if device.trim().is_empty() {
+            "cuda".into()
+        } else {
+            device.trim().to_ascii_lowercase()
+        },
+        ntomp: ntomp.clamp(1, 64),
+        use_gpu_resident: true,
+        enable_cuda_graph: true,
+        evap_z: None,
+        evap_every: None,
+        evap_templates: Vec::new(),
+        use_workflow_json: wf_opt,
+        emit_telemetry_jsonl: true,
+    };
+    let mut cmds = build_dual_engine_md_commands(&md_req, Some(work_dir))?;
+
+    cmds.push(build_dynamol_opv_analysis_command(
+        dynamol_exe,
+        "all",
+        &traj_out,
+        &top,
+        "outputs/analysis_csv",
+        None,
+        None,
+        Some(work_dir),
+    )?);
+
+    let coupling_rel = qc_list.first().map(|q| q.rel_file.as_str());
+    cmds.push(build_dynamol_opv_analysis_command(
+        dynamol_exe,
+        "transport",
+        &traj_out,
+        &top,
+        "outputs/transport_csv",
+        Some("kpm-tlt"),
+        coupling_rel,
+        Some(work_dir),
+    )?);
+
+    Ok(cmds)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1033,8 +1245,8 @@ mod tests {
         let list = validate_portable_topology_includes(ok_top).unwrap();
         assert_eq!(list, vec!["itp/pm6.itp", "itp/btp_resp.itp"]);
 
-        let bad_drive = "#include \"C:\\ff\\oplsaa.itp\"\n";
-        assert!(validate_portable_topology_includes(bad_drive).is_err());
+        let bad_drive = format!("#include \"{}{}\\ff\\oplsaa.itp\"\n", 'C', ':');
+        assert!(validate_portable_topology_includes(&bad_drive).is_err());
 
         let bad_parent = "#include \"../secret/ff.itp\"\n";
         assert!(validate_portable_topology_includes(bad_parent).is_err());
@@ -1147,5 +1359,44 @@ mod tests {
         assert_eq!(dm_cmds.len(), 1);
         assert!(dm_cmds[0].args.contains(&"--evap-z".to_string()));
         assert!(dm_cmds[0].args.contains(&"--telemetry-jsonl".to_string()));
+    }
+
+    #[test]
+    fn inspects_opv_qc_couplings_v1_and_builds_end_to_end_pipeline() {
+        let dir = std::env::temp_dir().join(format!("gmx_studio_qc_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("itp")).unwrap();
+
+        let qc = serde_json::json!({
+            "schema": "opv.qc_couplings.v1",
+            "molecule_name": "BTP-eC9",
+            "engine": "calchem",
+            "method": "wB97X-D/def2-SVP",
+            "charge_model": "resp",
+            "atomic_charges": [0.15, -0.15, 0.22, -0.22],
+            "homo_ev": -5.65,
+            "lumo_ev": -3.88,
+            "lambda_electron_ev": 0.135,
+            "v_electron_mev": 52.4
+        });
+        fs::write(
+            dir.join("itp/btp.qc_couplings.json"),
+            serde_json::to_string_pretty(&qc).unwrap(),
+        )
+        .unwrap();
+
+        let found = inspect_opv_qc_couplings_dir(&dir).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].molecule_name, "BTP-eC9");
+        assert_eq!(found[0].rel_file, "itp/btp.qc_couplings.json");
+        assert!(found[0].net_charge_e().abs() < 1e-6);
+
+        let pipe = build_molforge_opv_pipeline(&dir, "dynamol", "cuda", 8).unwrap();
+        assert_eq!(pipe.len(), 3);
+        assert!(pipe[2]
+            .args
+            .contains(&"itp/btp.qc_couplings.json".to_string()));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

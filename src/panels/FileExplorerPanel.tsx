@@ -62,8 +62,12 @@ export const FileExplorerPanel: React.FC<FileExplorerPanelProps> = ({
       },
       {
         id: "xvg",
-        title: "分析曲线 (.xvg)",
-        files: match(overview.xvg_files ?? []),
+        title: "热力学与分析曲线 (.xvg / .edr / .csv)",
+        files: match([
+          ...(overview.xvg_files ?? []),
+          ...(overview.edr_files ?? []),
+          ...(overview.csv_files ?? []),
+        ]),
         kind: "xvg",
         icon: LineChart,
         badgeColor: "var(--ok)",
@@ -98,11 +102,11 @@ export const FileExplorerPanel: React.FC<FileExplorerPanelProps> = ({
       },
       {
         id: "bin",
-        title: "轨迹与二进制 (.tpr / .xtc / .edr)",
+        title: "轨迹与编译拓扑 (.xtc / .dmtj / .tpr)",
         files: match([
-          ...(overview.tpr_files ?? []),
           ...(overview.xtc_files ?? []),
-          ...(overview.edr_files ?? []),
+          ...(overview.dmtj_files ?? []),
+          ...(overview.tpr_files ?? []),
         ]),
         kind: "binary",
         icon: Database,

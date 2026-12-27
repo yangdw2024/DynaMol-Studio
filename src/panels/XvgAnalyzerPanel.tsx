@@ -73,8 +73,12 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const activeColors = SCIENTIFIC_PALETTES[paletteId].colors;
   const preset = CHART_PRESETS[chartPreset];
   const xvgFiles = useMemo(
-    () => [...(overview?.xvg_files ?? []), ...(overview?.csv_files ?? [])],
-    [overview?.xvg_files, overview?.csv_files]
+    () => [
+      ...(overview?.xvg_files ?? []),
+      ...(overview?.edr_files ?? []),
+      ...(overview?.csv_files ?? []),
+    ],
+    [overview?.xvg_files, overview?.edr_files, overview?.csv_files]
   );
 
   // Explicitly clear stale curves when switching workspace directory (Playbook Section 4)
@@ -415,8 +419,8 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const handleBrowseXvg = async () => {
     const picked = await pickFile({
       initialPath: workDir,
-      filterName: "GROMACS XVG / DynaMol OPV CSV",
-      extensions: ["xvg", "csv"],
+      filterName: "GROMACS XVG / EDR / DynaMol OPV CSV",
+      extensions: ["xvg", "edr", "csv"],
     });
     if (picked) {
       await loadOneFile(picked, true);

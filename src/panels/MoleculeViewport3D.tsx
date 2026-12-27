@@ -123,9 +123,11 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
   const [frameStride, setFrameStride] = useState<number>(1);
   const [unwrapPbc, setUnwrapPbc] = useState<boolean>(true);
   const [liveBoxNm, setLiveBoxNm] = useState<[number, number, number] | null>(null);
+  const [activeFrameAtoms, setActiveFrameAtoms] = useState<number | null>(null);
 
   const sessionIdRef = useRef<string | null>(null);
   const frameCursorRef = useRef<number>(0);
+  const activeFrameAtomsRef = useRef<number | null>(null);
   const frameCacheRef = useRef<Map<string, ParsedGmxfFrame>>(new Map());
   const inFlightRef = useRef<boolean>(false);
   const pendingSeekRef = useRef<number | null>(null);
@@ -136,7 +138,10 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
     ...(overview?.gro_files ?? []),
     ...(overview?.pdb_files ?? []),
   ];
-  const availableXtcs = overview?.xtc_files ?? [];
+  const availableXtcs = [
+    ...(overview?.xtc_files ?? []),
+    ...(overview?.dmtj_files ?? []),
+  ];
 
   const resolveBgHex = useCallback(() => {
     if (canvasBg === "white") return "#ffffff";
@@ -282,6 +287,16 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
         });
       } else {
         viewer.setStyle(SOLVENT_SEL, {});
+      }
+      const activeN = activeFrameAtomsRef.current;
+      if (activeN !== null && activeN < atomsRef.current.length) {
+        const evaporatedSerials = atomsRef.current
+          .slice(activeN)
+          .map((a: any) => a.serial)
+          .filter((s: any) => typeof s === "number");
+        if (evaporatedSerials.length > 0) {
+          viewer.setStyle({ serial: evaporatedSerials }, {});
+        }
       }
     },
     [colorScheme, renderStyle, showSolvent]
@@ -497,6 +512,8 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
       liveBox9ARef.current = frame.box9Angstrom;
       liveZBoundsARef.current = [frame.zMinAngstrom, frame.zMaxAngstrom];
       frameCursorRef.current = frame.frameIdx;
+      activeFrameAtomsRef.current = count;
+      setActiveFrameAtoms(count);
       setFrameIdx(frame.frameIdx);
       setCurrentTimePs(frame.timePs);
       setLiveBoxNm([
@@ -697,8 +714,8 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
   const handlePickExternalXtc = async () => {
     const picked = await pickFile({
       initialPath: workDir,
-      filterName: "GROMACS XTC Trajectory",
-      extensions: ["xtc"],
+      filterName: "GROMACS XTC / DynaMol DMTJ Trajectory",
+      extensions: ["xtc", "dmtj"],
     });
     if (picked) {
       setActiveXtcFile(picked);
@@ -1004,11 +1021,15 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
         <Film className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--accent)" }} />
         <select
           value={activeXtcFile}
-          onChange={(e) => setActiveXtcFile(e.target.value)}
-          className="gmx-select h-6 w-[145px] font-mono text-[11px]"
-          title="选择工作区 .xtc 压缩轨迹（Rust 随机跳帧二进制流式解码，不爆前端内存）"
+          onChange={(e) => {
+            activeFrameAtomsRef.current = null;
+            setActiveFrameAtoms(null);
+            setActiveXtcFile(e.target.value);
+          }}
+          className="gmx-select h-6 w-[155px] font-mono text-[11px]"
+          title="选择工作区 .xtc 或 DynaMol 变原子数 .dmtj 压缩轨迹（Rust 随机跳帧二进制流式解码）"
         >
-          <option value="">静态结构 (无 .xtc)</option>
+          <option value="">静态结构 (无 .xtc/.dmtj)</option>
           {availableXtcs.map((f) => (
             <option key={f} value={f}>
               {f}
@@ -1147,6 +1168,12 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
               <span>
                 溶剂: <strong>{data.solvent_atoms}</strong>
               </span>
+              {xtcSession && activeFrameAtoms !== null && (
+                <span style={{ color: xtcSession.has_variable_atoms ? "var(--warn)" : "var(--ok)" }}>
+                  在盒原子: <strong>{activeFrameAtoms}/{xtcSession.streamed_atoms}</strong>
+                  {xtcSession.format === "dmtj" ? " (DMTJ 蒸发流)" : ""}
+                </span>
+              )}
               {shownBox[0] > 0 && (
                 <span>
                   Box:{" "}

@@ -16,7 +16,7 @@
 6. [出版级 2D XVG 绘图与调参浮窗](#6-出版级-2d-xvg-绘图与调参浮窗)
 7. [3D 分子视口（3Dmol WebGL）](#7-3d-分子视口3dmol-webgl)
 8. [全命令库、增强采样、MMPBSA 与脚本/SLURM](#8-全命令库增强采样mmpbsa-与脚本slurm)
-9. [AI Agent MCP 20 工具接入指南](#9-ai-agent-mcp-20-工具接入指南)
+9. [AI Agent MCP 22 工具接入指南](#9-ai-agent-mcp-22-工具接入指南)
 10. [计算通道探测（Local / WSL2 / Linux SSH）](#10-计算通道探测local--wsl2--linux-ssh)
 11. [故障排查与已知边界](#11-故障排查与已知边界)
 
@@ -142,13 +142,13 @@ npm install @yangdw2024/gromacs-studio@0.3.0
 
 ---
 
-## 9. AI 智能体诊断闭环与 MCP 20 工具接入指南
+## 9. AI 智能体诊断闭环与 MCP 22 工具接入指南
 
 `v0.4.1` 将「AI 智能体 · MCP」面板升级为三模式工作台（对齐 WaveCraft `AiAgentWorkspace`）：
 
 1. **`Prompt 接力 (零 Key)`（默认）**：一键将脱敏后的 `simulation_manifest.json`、最近 `md.log` 遥测与告警、XVG 统计（Mean/SD/Min/Max）及运行环境打包为 Markdown 诊断提示词；严禁包含宿主用户名与密钥，支持复制、粘贴回复及导出 Markdown 报告。
 2. **`本机 CLI 桥接`**：只读探测 `PATH` 中的 `codex` / `claude` / `gemini`（直接参数数组 spawn，**不经 `cmd.exe /C`**，超时清理进程树）。可选折叠式 OpenAI 兼容 HTTPS 端点强制 SSRF 防护（拦截私网/回环/`169.254.169.254`、禁用 `30x` 重定向、`--resolve` IP 钉死防 DNS 重绑定），API Key 仅经 `curl -K -` stdin 内存转发，绝不落盘。
-3. **`外部 MCP (20 工具)`**：`gmx-mcp.exe` 基于官方 Rust `rmcp` SDK（`stdio` 传输），UI 卡片与服务端实露 **20 个工具**完全一致（含 `inspect_xtc_trajectory` 与 `seed_demo_workspace`）。
+3. **`外部 MCP (22 工具)`**：`gmx-mcp.exe` 基于官方 Rust `rmcp` SDK（`stdio` 传输），UI 卡片与服务端实露 **22 个工具**完全一致（含 `inspect_xtc_trajectory`、`seed_demo_workspace`、`inspect_edr_energy` 与 `audit_topology_and_qc_couplings`）。
 
 所有 AI 建议的写入或执行操作（如 `.mdp` 修改、`-cpi -append` 断点续跑）均以「预览 + 人工确认」卡片呈现，绝不静默执行。
 
@@ -168,9 +168,9 @@ npm install @yangdw2024/gromacs-studio@0.3.0
 - 安全列出远端白名单产物（`.xvg/.gro/.pdb/.log/.edr/.top/.itp/.mdp/.json`）并通过 `scp` 拉回本地工作区（覆盖前写 `.bak`）；
 - 队列作业支持真实 `squeue`/`qstat`/`scancel`/`qdel`（严格校验数字/安全字符 Job ID）。
 
-`gmx-mcp.exe` 暴露的 **20 个工具**：
+`gmx-mcp.exe` 暴露的 **22 个工具**：
 
-`submit_mdrun`、`gromacs_job_status`、`list_gromacs_jobs`、`cancel_gromacs_job`、`gromacs_job_report`、`generate_scientific_report`、`inspect_workspace`、`validate_structure_and_log`、`build_md_pipeline_dry_run`、`check_grompp_safety`、`parse_ndx_and_convert_mmpbsa`、`preview_gro_structure`、`build_remote_ssh_command`、`build_analysis_tool_command`、`audit_and_tune_mdp`、`manage_dynamol_run_bundle`、`evaluate_stage_equilibration_gate`、`export_molnova_scene_bundle`、`inspect_xtc_trajectory`、`seed_demo_workspace`。
+`submit_mdrun`、`gromacs_job_status`、`list_gromacs_jobs`、`cancel_gromacs_job`、`gromacs_job_report`、`generate_scientific_report`、`inspect_workspace`、`validate_structure_and_log`、`build_md_pipeline_dry_run`、`check_grompp_safety`、`parse_ndx_and_convert_mmpbsa`、`preview_gro_structure`、`build_remote_ssh_command`、`build_analysis_tool_command`、`audit_and_tune_mdp`、`manage_dynamol_run_bundle`、`evaluate_stage_equilibration_gate`、`export_molnova_scene_bundle`、`inspect_xtc_trajectory`、`seed_demo_workspace`、`inspect_edr_energy`、`audit_topology_and_qc_couplings`。
 
 在 MCP 客户端配置 `GMX_STUDIO_JOB_PROFILE` 环境变量指向操作者维护的 JSON 配置文件：
 

@@ -203,6 +203,10 @@ pub fn validate_engine_executable_path(
     let allowed = match kind.as_str() {
         "dynamol" => matches!(base.as_str(), "dynamol" | "dynamol.exe"),
         "molnova" => matches!(base.as_str(), "molnova" | "molnova.exe"),
+        "molforge" => matches!(
+            base.as_str(),
+            "molforge" | "molforge.exe" | "molforge-cli" | "molforge-cli.exe"
+        ),
         "packmol" => matches!(base.as_str(), "packmol" | "packmol.exe"),
         "mmpbsa" => matches!(base.as_str(), "gmx_mmpbsa" | "gmx_mmpbsa.exe"),
         "sa_delete" => matches!(
@@ -256,6 +260,8 @@ pub fn validate_studio_job_program(
         "dynamol"
     } else if base.starts_with("molnova") {
         "molnova"
+    } else if base.starts_with("molforge") {
+        "molforge"
     } else if base.starts_with("packmol") {
         "packmol"
     } else if base.starts_with("gmx_mmpbsa") {

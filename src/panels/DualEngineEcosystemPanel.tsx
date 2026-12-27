@@ -20,6 +20,7 @@ import type {
   DynamolRunBundle,
   EquilibrationGateVerdict,
   MdEngineKind,
+  OpvQcCouplingsV1,
   OpvWorkflowTemplate,
   WorkspaceOverview,
 } from "../types/gromacs";
@@ -27,10 +28,12 @@ import {
   buildCloudMuseScript,
   buildDualEngineMdCommands,
   buildDynamolAnalysis,
+  buildMolforgePipeline,
   buildMolnovaRenderCommand,
   evaluateEquilibrationGate,
   exportMolnovaScene,
   exportRunBundle,
+  inspectQcCouplings,
   inspectRunBundle,
   listOpvWorkflowTemplates,
   probeEnvironment,
@@ -64,6 +67,7 @@ export const DualEngineEcosystemPanel: React.FC<DualEngineEcosystemPanelProps> =
   const [section, setSection] = useState<SectionKey>("adapter");
   const [envProbe, setEnvProbe] = useState<EnvironmentProbe | null>(null);
   const [existingBundle, setExistingBundle] = useState<DynamolRunBundle | null>(null);
+  const [qcSidecars, setQcSidecars] = useState<OpvQcCouplingsV1[]>([]);
   const [templates, setTemplates] = useState<OpvWorkflowTemplate[]>([]);
 
   // Dual-Engine & RunBundle parameters
@@ -128,6 +132,14 @@ export const DualEngineEcosystemPanel: React.FC<DualEngineEcosystemPanelProps> =
         }
       })
       .catch(() => setExistingBundle(null));
+    inspectQcCouplings(workDir)
+      .then((list) => {
+        setQcSidecars(list);
+        if (list.length > 0) {
+          setKmcCouplingJson((prev) => prev || list[0].rel_file);
+        }
+      })
+      .catch(() => setQcSidecars([]));
   }, [workDir, overview?.has_run_bundle]);
 
   useEffect(() => {
@@ -353,6 +365,11 @@ export const DualEngineEcosystemPanel: React.FC<DualEngineEcosystemPanelProps> =
           {existingBundle && (
             <span style={{ color: "var(--ok)" }}>
               ✓ 已挂载 bundle.json ({existingBundle.engine})
+            </span>
+          )}
+          {qcSidecars.length > 0 && (
+            <span style={{ color: "var(--accent)" }}>
+              ✓ opv.qc_couplings.v1 ({qcSidecars.map((q) => `${q.molecule_name}:${q.charge_model}`).join(", ")})
             </span>
           )}
         </div>
@@ -697,6 +714,31 @@ export const DualEngineEcosystemPanel: React.FC<DualEngineEcosystemPanelProps> =
                 className="gmx-btn gmx-btn-sm"
               >
                 计算输运 (相纯度 / KPM-TLT / ToF 光电流)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const cmds = await buildMolforgePipeline({
+                      workDir,
+                      dynamolExe: dynamolBin,
+                      device,
+                      ntomp,
+                    });
+                    onDryRun(cmds);
+                    onLog(
+                      "system",
+                      `已生成 MolForge (opv.qc_couplings.v1) → DynaMol 全链路 3 步流水线预览 (${cmds.length} 条命令)`
+                    );
+                  } catch (err) {
+                    onLog("stderr", `构建 MolForge → DynaMol 流水线失败: ${err}`);
+                  }
+                }}
+                className="gmx-btn gmx-btn-sm"
+                title="自动串联 MolForge bundle.json + opv.qc_couplings.v1 → DynaMol MD → 形貌分析 → KPM-TLT 迁移率预测"
+              >
+                <FileJson className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+                一键预览 MolForge → DynaMol 全链路流水线
               </button>
               {csvFiles.map((cf) => (
                 <button

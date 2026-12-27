@@ -16,10 +16,12 @@ use gmx_core::{
     },
     ecosystem::{
         build_cloud_muse_script, build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
-        build_molnova_command, export_dynamol_run_bundle, export_molnova_scene_file,
-        inspect_dynamol_run_bundle, DualEngineRunRequest, DynamolRunBundle, MdEngineKind,
-        MolnovaSceneRequest, MolnovaSceneV1, RunBundleExportRequest, RunBundleSummary,
+        build_molforge_opv_pipeline, build_molnova_command, export_dynamol_run_bundle,
+        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_qc_couplings_dir,
+        DualEngineRunRequest, DynamolRunBundle, MdEngineKind, MolnovaSceneRequest, MolnovaSceneV1,
+        OpvQcCouplingsV1, RunBundleExportRequest, RunBundleSummary,
     },
+    edr::{inspect_edr_summary, EdrFileSummary},
     mdp::{
         build_annealing_mdp_with_groups, build_plumed_abf_with_cv, build_plumed_metad_with_cv,
         build_simple_mdp_with_opts,
@@ -28,6 +30,7 @@ use gmx_core::{
         build_mmpbsa_in, build_mmpbsa_run_command, parse_mmpbsa_results_dat, MmpbsaConfig,
         MmpbsaResultSummary,
     },
+    rpc::{dispatch_studio_rpc, StudioRpcState},
     runner::{
         build_analysis_command, build_full_md_pipeline, convert_ps_to_mmpbsa_frames,
         parse_ndx_groups, CommandSpec, MdPipelineConfig,
@@ -50,6 +53,7 @@ use gmx_core::{
         decode_text_bytes, probe_environment, read_text_file_bounded, validate_cli_arg,
         validate_fs_path, validate_studio_job_program, EnvironmentProbe, MAX_TEXT_READ_BYTES,
     },
+    topology_lint::{audit_topology_preflight, TopologyPreflightReport},
     validation::{
         extract_grompp_warnings, load_structure_for_3d, parse_gro_preview,
         record_maxwarn_override_manifest, validate_gro_structure, validate_md_log, GroPreview,
@@ -1082,6 +1086,65 @@ fn build_molnova_render_cmd(
     .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn inspect_edr_cmd(edr_path: String) -> Result<EdrFileSummary, String> {
+    inspect_edr_summary(Path::new(&edr_path)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn audit_topology_cmd(
+    top_path: String,
+    structure_path: Option<String>,
+    defines: Option<Vec<String>>,
+) -> Result<TopologyPreflightReport, String> {
+    let defs = defines.unwrap_or_default();
+    audit_topology_preflight(
+        Path::new(&top_path),
+        structure_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(Path::new),
+        &defs,
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn inspect_qc_couplings_cmd(work_dir: String) -> Result<Vec<OpvQcCouplingsV1>, String> {
+    inspect_opv_qc_couplings_dir(Path::new(&work_dir)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn build_molforge_pipeline_cmd(
+    work_dir: String,
+    dynamol_exe: String,
+    device: Option<String>,
+    ntomp: Option<usize>,
+) -> Result<Vec<CommandSpec>, String> {
+    build_molforge_opv_pipeline(
+        Path::new(&work_dir),
+        &dynamol_exe,
+        device.as_deref().unwrap_or("cuda"),
+        ntomp.unwrap_or(8),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn invoke_studio_rpc_cmd(
+    jobs: tauri::State<'_, gmx_core::jobs::Jobs>,
+    xtc: tauri::State<'_, XtcSessionRegistry>,
+    cmd: String,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let state = StudioRpcState {
+        jobs: jobs.inner().clone(),
+        xtc: xtc.inner().clone(),
+        allow_shell_scripts: true,
+    };
+    dispatch_studio_rpc(&state, &cmd, &args).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let jobs = gmx_core::jobs::Jobs::with_shared_default(None);
@@ -1158,6 +1221,11 @@ pub fn run() {
             build_cloud_muse_script_cmd,
             export_molnova_scene_cmd,
             build_molnova_render_cmd,
+            inspect_edr_cmd,
+            audit_topology_cmd,
+            inspect_qc_couplings_cmd,
+            build_molforge_pipeline_cmd,
+            invoke_studio_rpc_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

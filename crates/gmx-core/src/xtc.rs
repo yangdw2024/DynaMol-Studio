@@ -8,6 +8,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
+use crate::dmtj::{
+    read_dmtj_frame_angstrom, scan_dmtj_index, write_dmtj_v2_trajectory, DmtjFrameMeta,
+    DmtjWriteFrame, DMTJ_MAGIC,
+};
+use crate::edr::write_enx_v5_edr;
 use crate::mdp::build_simple_mdp;
 use crate::text::validate_fs_path;
 use crate::validation::load_structure_for_3d;
@@ -42,19 +47,39 @@ struct CachedXtcIndex {
     pub frames: Vec<XtcFrameMeta>,
 }
 
+fn default_traj_format() -> String {
+    "xtc".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct XtcTrajectorySummary {
     pub session_id: String,
     pub file_name: String,
     pub xtc_path: String,
+    #[serde(default = "default_traj_format")]
+    pub format: String, // "xtc" | "dmtj"
     pub total_atoms_in_xtc: usize,
+    #[serde(default)]
+    pub min_atoms_in_traj: usize,
+    #[serde(default)]
+    pub has_variable_atoms: bool,
     pub streamed_atoms: usize,
     pub total_frames: usize,
     pub start_time_ps: f32,
     pub end_time_ps: f32,
     pub median_dt_ps: f32,
-    pub match_mode: String, // "full_matched" | "dry_solute_matched" | "raw_xtc"
+    pub match_mode: String, // "full_matched" | "dry_solute_matched" | "raw_xtc" | "raw_dmtj"
     pub matched_pdb_data: Option<String>,
+}
+
+#[derive(Clone)]
+enum SessionBackend {
+    Xtc(Arc<Mutex<XTCReader<File>>>),
+    Dmtj {
+        version: u32,
+        file: Arc<Mutex<File>>,
+        dmtj_frames: Vec<DmtjFrameMeta>,
+    },
 }
 
 #[derive(Clone)]
@@ -63,7 +88,7 @@ struct XtcSession {
     id: String,
     #[allow(dead_code)]
     xtc_path: PathBuf,
-    reader: Arc<Mutex<XTCReader<File>>>,
+    backend: SessionBackend,
     natoms: usize,
     frames: Vec<XtcFrameMeta>,
     selected_indices: Vec<u32>,
@@ -481,6 +506,24 @@ fn pack_gmxf_binary_packet(
     buf
 }
 
+fn is_dmtj_file(path: &Path) -> bool {
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.eq_ignore_ascii_case("dmtj"))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if let Ok(mut f) = File::open(path) {
+        let mut magic = [0u8; 4];
+        if f.read_exact(&mut magic).is_ok() && &magic == DMTJ_MAGIC {
+            return true;
+        }
+    }
+    false
+}
+
 impl XtcSessionRegistry {
     pub fn open_session(
         &self,
@@ -488,7 +531,46 @@ impl XtcSessionRegistry {
         topology_path: Option<&Path>,
         max_solvent_atoms: usize,
     ) -> Result<XtcTrajectorySummary, CoreError> {
-        let (xtc_natoms, frames) = scan_or_load_xtc_index(xtc_path)?;
+        let is_dmtj = is_dmtj_file(xtc_path);
+        let (format, xtc_natoms, min_atoms_in_traj, has_variable_atoms, frames, backend) =
+            if is_dmtj {
+                let dmtj = scan_dmtj_index(xtc_path)?;
+                let mapped_frames: Vec<XtcFrameMeta> = dmtj
+                    .frames
+                    .iter()
+                    .map(|f| XtcFrameMeta {
+                        frame_idx: f.frame_idx,
+                        step: f.step,
+                        time_ps: f.time_ps,
+                        byte_offset: f.byte_offset,
+                        payload_bytes: 0,
+                    })
+                    .collect();
+                let f_handle = File::open(xtc_path)?;
+                (
+                    "dmtj".to_string(),
+                    dmtj.initial_atoms,
+                    dmtj.min_atoms,
+                    dmtj.has_variable_atoms,
+                    mapped_frames,
+                    SessionBackend::Dmtj {
+                        version: dmtj.version,
+                        file: Arc::new(Mutex::new(f_handle)),
+                        dmtj_frames: dmtj.frames,
+                    },
+                )
+            } else {
+                let (n, frs) = scan_or_load_xtc_index(xtc_path)?;
+                let pooled_reader = Arc::new(Mutex::new(XTCReader::open(xtc_path)?));
+                (
+                    "xtc".to_string(),
+                    n,
+                    n,
+                    false,
+                    frs,
+                    SessionBackend::Xtc(pooled_reader),
+                )
+            };
 
         let (selected_indices, residue_spans, match_mode, matched_pdb_data, dry_solute_matched) =
             if let Some(topo) = topology_path.filter(|p| p.is_file()) {
@@ -512,11 +594,11 @@ impl XtcSessionRegistry {
                     )
                 } else {
                     return Err(CoreError::Validation(format!(
-                        "轨迹与结构拓扑原子数不匹配：'{}' 含 {xtc_natoms} 原子，而 '{}' 总原子数为 {}（非水溶质 {}）。请先切换至对应的 .gro/.pdb 结构文件。",
+                        "轨迹与结构拓扑原子数不匹配：'{}' 首帧含 {xtc_natoms} 原子，而 '{}' 总原子数为 {}（非水溶质 {}）。请先切换至对应的 .gro/.pdb 结构文件。",
                         xtc_path
                             .file_name()
                             .and_then(|s| s.to_str())
-                            .unwrap_or("trajectory.xtc"),
+                            .unwrap_or("trajectory"),
                         s3d.file_name,
                         s3d.total_atoms,
                         s3d.solute_atoms
@@ -525,7 +607,8 @@ impl XtcSessionRegistry {
             } else {
                 let stride = (xtc_natoms / 25_000).max(1);
                 let indices: Vec<u32> = (0..xtc_natoms).step_by(stride).map(|i| i as u32).collect();
-                (indices, Vec::new(), "raw_xtc".to_string(), None, false)
+                let raw_label = if is_dmtj { "raw_dmtj" } else { "raw_xtc" };
+                (indices, Vec::new(), raw_label.to_string(), None, false)
             };
 
         let streamed_atoms = selected_indices.len();
@@ -543,13 +626,12 @@ impl XtcSessionRegistry {
             0.0
         };
 
-        let pooled_reader = Arc::new(Mutex::new(XTCReader::open(xtc_path)?));
-
         let mut guard = self
             .inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let session_id = format!("xtc-{}-{}", std::process::id(), guard.next_id);
+        let prefix = if is_dmtj { "dmtj" } else { "xtc" };
+        let session_id = format!("{prefix}-{}-{}", std::process::id(), guard.next_id);
         guard.next_id += 1;
 
         while guard.session_order.len() >= MAX_OPEN_XTC_SESSIONS {
@@ -571,7 +653,7 @@ impl XtcSessionRegistry {
             XtcSession {
                 id: session_id.clone(),
                 xtc_path: xtc_path.to_path_buf(),
-                reader: pooled_reader,
+                backend,
                 natoms: xtc_natoms,
                 frames: frames.clone(),
                 selected_indices,
@@ -584,7 +666,10 @@ impl XtcSessionRegistry {
             session_id,
             file_name,
             xtc_path: xtc_path.display().to_string(),
+            format,
             total_atoms_in_xtc: xtc_natoms,
+            min_atoms_in_traj,
+            has_variable_atoms,
             streamed_atoms,
             total_frames: frames.len(),
             start_time_ps,
@@ -648,65 +733,104 @@ impl XtcSessionRegistry {
             })?
         };
 
-        let meta = session_snapshot
-            .frames
-            .get(frame_idx as usize)
-            .copied()
-            .ok_or_else(|| {
-                CoreError::Validation(format!(
-                    "帧索引越界: 请求帧 {frame_idx}，总帧数 {}",
-                    session_snapshot.frames.len()
-                ))
-            })?;
+        let (step, time_ps, box9_a, mut z_min_a, mut z_max_a, mut coords_a, shrunk_atoms) =
+            match &session_snapshot.backend {
+                SessionBackend::Xtc(reader_arc) => {
+                    let meta = session_snapshot
+                        .frames
+                        .get(frame_idx as usize)
+                        .copied()
+                        .ok_or_else(|| {
+                            CoreError::Validation(format!(
+                                "帧索引越界: 请求帧 {frame_idx}，总帧数 {}",
+                                session_snapshot.frames.len()
+                            ))
+                        })?;
 
-        let mut frame = Frame::default();
-        {
-            let mut reader = session_snapshot
-                .reader
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            reader.read_frame_at_offset::<false>(
-                &mut frame,
-                meta.byte_offset,
-                &AtomSelection::All,
-            )?;
-        }
+                    let mut frame = Frame::default();
+                    {
+                        let mut reader = reader_arc
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        reader.read_frame_at_offset::<false>(
+                            &mut frame,
+                            meta.byte_offset,
+                            &AtomSelection::All,
+                        )?;
+                    }
 
-        if frame.natoms() != session_snapshot.natoms {
-            return Err(CoreError::Validation(format!(
-                "XTC 第 {frame_idx} 帧原子数 ({}) 与首帧 ({}) 不一致",
-                frame.natoms(),
-                session_snapshot.natoms
-            )));
-        }
+                    if frame.natoms() != session_snapshot.natoms {
+                        return Err(CoreError::Validation(format!(
+                            "XTC 第 {frame_idx} 帧原子数 ({}) 与首帧 ({}) 不一致",
+                            frame.natoms(),
+                            session_snapshot.natoms
+                        )));
+                    }
 
-        let mut box9_a = [0.0f32; 9];
-        for (dst, &src) in box9_a.iter_mut().zip(frame.boxvec.iter()) {
-            *dst = src * 10.0;
-        }
+                    let mut b9 = [0.0f32; 9];
+                    for (dst, &src) in b9.iter_mut().zip(frame.boxvec.iter()) {
+                        *dst = src * 10.0;
+                    }
 
-        let mut coords_a = Vec::with_capacity(session_snapshot.selected_indices.len() * 3);
-        let mut z_min_a = f32::INFINITY;
-        let mut z_max_a = f32::NEG_INFINITY;
+                    let mut ca = Vec::with_capacity(session_snapshot.selected_indices.len() * 3);
+                    let mut zmin = f32::INFINITY;
+                    let mut zmax = f32::NEG_INFINITY;
 
-        for &atom_idx in &session_snapshot.selected_indices {
-            let base = (atom_idx as usize) * 3;
-            if base + 2 >= frame.positions.len() {
-                break;
-            }
-            let xa = frame.positions[base] * 10.0;
-            let ya = frame.positions[base + 1] * 10.0;
-            let za = frame.positions[base + 2] * 10.0;
-            if za < z_min_a {
-                z_min_a = za;
-            }
-            if za > z_max_a {
-                z_max_a = za;
-            }
-            coords_a.push(xa);
-            coords_a.push(ya);
-            coords_a.push(za);
-        }
+                    for &atom_idx in &session_snapshot.selected_indices {
+                        let base = (atom_idx as usize) * 3;
+                        if base + 2 >= frame.positions.len() {
+                            break;
+                        }
+                        let xa = frame.positions[base] * 10.0;
+                        let ya = frame.positions[base + 1] * 10.0;
+                        let za = frame.positions[base + 2] * 10.0;
+                        if za < zmin {
+                            zmin = za;
+                        }
+                        if za > zmax {
+                            zmax = za;
+                        }
+                        ca.push(xa);
+                        ca.push(ya);
+                        ca.push(za);
+                    }
+                    (frame.step, frame.time, b9, zmin, zmax, ca, false)
+                }
+                SessionBackend::Dmtj {
+                    version,
+                    file,
+                    dmtj_frames,
+                } => {
+                    let dmeta = dmtj_frames
+                        .get(frame_idx as usize)
+                        .copied()
+                        .ok_or_else(|| {
+                            CoreError::Validation(format!(
+                                "DMTJ 帧索引越界: 请求帧 {frame_idx}，总帧数 {}",
+                                dmtj_frames.len()
+                            ))
+                        })?;
+                    let decoded = {
+                        let mut fh = file.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        read_dmtj_frame_angstrom(
+                            &mut fh,
+                            *version,
+                            &dmeta,
+                            &session_snapshot.selected_indices,
+                        )?
+                    };
+                    let shrunk = decoded.atom_count < session_snapshot.selected_indices.len();
+                    (
+                        decoded.step,
+                        decoded.time_ps,
+                        decoded.box9_a,
+                        decoded.z_min_a,
+                        decoded.z_max_a,
+                        decoded.coords_a,
+                        shrunk,
+                    )
+                }
+            };
 
         if !z_min_a.is_finite() {
             z_min_a = 0.0;
@@ -724,9 +848,12 @@ impl XtcSessionRegistry {
         if session_snapshot.dry_solute_matched {
             flags |= 2;
         }
+        if shrunk_atoms {
+            flags |= 4;
+        }
 
         let packet = pack_gmxf_binary_packet(
-            frame_idx, frame.step, frame.time, flags, z_min_a, z_max_a, &box9_a, &coords_a,
+            frame_idx, step, time_ps, flags, z_min_a, z_max_a, &box9_a, &coords_a,
         );
 
         if packet.len() <= MAX_XTC_CACHE_BYTES / 2 {
@@ -825,11 +952,31 @@ CHCl3   3
    2  opls_cl  1  CF      CL1    1  -0.060  35.453
    3  opls_cl  1  CF      CL2    1  -0.060  35.453
    4  opls_cl  1  CF      CL3    1  -0.060  35.453
+
+[ bonds ]
+; ai  aj  funct   b0       kb
+   1   2   1    0.1720  200000.0
+   1   3   1    0.1720  200000.0
+   1   4   1    0.1720  200000.0
 ";
     fs::write(demo_dir.join("chcl3.itp"), itp_text)?;
 
     let top_text = "\
-; GROMACS Studio Portable Demo Topology
+; GROMACS Studio Self-Contained Portable Demo Topology (GROMACS + DynaMol compatible)
+[ defaults ]
+; nbfunc  comb-rule  gen-pairs  fudgeLJ  fudgeQQ
+   1         3          yes       0.5      0.5
+
+[ atomtypes ]
+; name     at.num   mass     charge  ptype  sigma      epsilon
+  opls_c   6        13.019   0.000   A      0.35000    0.27614
+  opls_cl  17       35.453   0.000   A      0.34000    1.25520
+  opls_ar  6        12.011   0.000   A      0.35500    0.29288
+  opls_s   16       32.060   0.000   A      0.35500    1.04600
+  opls_f   9        18.998   0.000   A      0.29500    0.22175
+  opls_o   8        15.999   0.000   A      0.29600    0.87864
+  opls_n   7        14.007   0.000   A      0.32500    0.71128
+
 #include \"chcl3.itp\"
 
 [ moleculetype ]
@@ -844,6 +991,24 @@ PM6   3
    6  opls_f   1  PM6     F1     1  -0.140  18.998
    7  opls_o   1  PM6     O1     1  -0.120  15.999
    8  opls_n   1  PM6     N1     1   0.200  14.007
+
+[ bonds ]
+; ai  aj  funct   b0       kb
+   1   2   1    0.1400  300000.0
+   2   3   1    0.1620  250000.0
+   3   4   1    0.1630  250000.0
+   4   5   1    0.1450  300000.0
+   5   1   1    0.2100  200000.0
+   5   6   1    0.1350  300000.0
+   2   7   1    0.1560  280000.0
+   4   8   1    0.1360  300000.0
+
+#ifdef POSRES
+[ position_restraints ]
+; ai  funct  fcx    fcy    fcz
+   1    1    500.0  500.0  500.0
+   2    1    500.0  500.0  500.0
+#endif
 
 [ system ]
 OPV PM6 + Chloroform Demo Film
@@ -974,6 +1139,105 @@ end structure
 ";
     fs::write(demo_dir.join("packmol.inp"), packmol_inp)?;
 
+    // Write standard GROMACS enx v5 binary .edr energy trajectory (24 frames)
+    let edr_terms = [
+        ("Potential", "kJ/mol"),
+        ("Kinetic En.", "kJ/mol"),
+        ("Total Energy", "kJ/mol"),
+        ("Temperature", "K"),
+        ("Pressure", "bar"),
+    ];
+    let mut edr_vals: Vec<[f32; 5]> = Vec::with_capacity(24);
+    for i in 0..24 {
+        let t = (i as f64) * 10.0;
+        let epot = (-14250.0 - 620.0 * (1.0 - (-t / 45.0).exp()) + 18.0 * (t * 0.15).sin()) as f32;
+        let ekin = (2848.0 + 9.5 * (t * 0.19).cos()) as f32;
+        let temp = (300.0 + 1.1 * (t * 0.21).sin()) as f32;
+        let press = (1.0 + 0.35 * (t * 0.17).cos()) as f32;
+        edr_vals.push([epot, ekin, epot + ekin, temp, press]);
+    }
+    let edr_frames: Vec<(f64, i64, &[f32])> = edr_vals
+        .iter()
+        .enumerate()
+        .map(|(i, arr)| ((i as f64) * 10.0, (i as i64) * 5_000, &arr[..]))
+        .collect();
+    write_enx_v5_edr(&demo_dir.join("demo_md.edr"), &edr_terms, &edr_frames)?;
+
+    // Write DynaMol DMTJ v2 variable-atom solvent evaporation trajectory (24 -> 20 -> 16 -> 12 atoms)
+    let mut dmtj_coords_pool: Vec<Vec<[f32; 3]>> = Vec::with_capacity(24);
+    for f_idx in 0..24usize {
+        let active_n = match f_idx {
+            0..=5 => 24,
+            6..=11 => 20,
+            12..=17 => 16,
+            _ => 12,
+        };
+        let phase = (f_idx as f32) * 0.26;
+        let box_z = 4.60 - (f_idx as f32) * 0.035;
+        let mut pts = Vec::with_capacity(active_n);
+        for (a_idx, (_res_id, _res, _aname, base_p)) in base_atoms.iter().take(active_n).enumerate()
+        {
+            let wob = 0.03 * (phase + (a_idx as f32) * 0.4).sin();
+            pts.push([
+                (base_p[0] + wob).clamp(0.15, 3.05),
+                (base_p[1] - wob * 0.7).clamp(0.15, 3.05),
+                base_p[2].clamp(0.20, box_z - 0.15),
+            ]);
+        }
+        dmtj_coords_pool.push(pts);
+    }
+    let dmtj_frames: Vec<DmtjWriteFrame<'_>> = dmtj_coords_pool
+        .iter()
+        .enumerate()
+        .map(|(f_idx, pts)| {
+            let topo_ver = (f_idx / 6 + 1) as u64;
+            let box_z = 4.60 - (f_idx as f64) * 0.035;
+            (
+                topo_ver,
+                (f_idx as u64) * 5_000,
+                (f_idx as f64) * 10.0,
+                [3.20, 3.20, box_z, 0.0, 0.0, 0.0],
+                pts.as_slice(),
+            )
+        })
+        .collect();
+    write_dmtj_v2_trajectory(&demo_dir.join("demo_evap.dmtj"), &dmtj_frames)?;
+
+    // Write MolForge v0.13.0 opv.qc_couplings.v1 sidecar contract
+    let qc_json = serde_json::json!({
+        "schema": "opv.qc_couplings.v1",
+        "molecule_name": "PM6",
+        "engine": "calchem",
+        "engine_version": "0.8.0",
+        "method": "B3LYP-D3(BJ)/def2-SVP",
+        "charge_model": "resp",
+        "atomic_charges": [0.050, 0.050, -0.120, 0.040, 0.040, -0.140, -0.120, 0.200],
+        "homo_ev": -5.48,
+        "lumo_ev": -3.52,
+        "gap_ev": 1.96,
+        "dipole_debye": 2.14,
+        "lambda_hole_ev": 0.142,
+        "lambda_electron_ev": 0.198,
+        "v_hole_mev": 46.8,
+        "v_electron_mev": 31.5,
+        "dihedral_fits": [
+            {
+                "ai": 1,
+                "aj": 2,
+                "ak": 3,
+                "al": 4,
+                "rb_coeffs_kj_mol": [12.40, 1.85, -14.25, 0.0, 0.0, 0.0],
+                "rmse_kj_mol": 0.38,
+                "source": "CalChem 36-point relaxed BDT-BDD torsion scan"
+            }
+        ],
+        "notes": "Built-in OPV PM6 donor core QC parameterization sidecar"
+    });
+    fs::write(
+        demo_dir.join("pm6.qc_couplings.json"),
+        serde_json::to_string_pretty(&qc_json)?,
+    )?;
+
     Ok(DemoWorkspaceSummary {
         demo_dir: demo_dir.display().to_string(),
         structure_gro: "demo_md.gro".into(),
@@ -982,6 +1246,9 @@ end structure
         files_created: vec![
             "demo_md.gro".into(),
             "demo_md.xtc".into(),
+            "demo_md.edr".into(),
+            "demo_evap.dmtj".into(),
+            "pm6.qc_couplings.json".into(),
             "topol.top".into(),
             "chcl3.itp".into(),
             "em.mdp".into(),
@@ -1033,6 +1300,27 @@ mod tests {
         assert_eq!(pkt17, pkt17_cached);
 
         assert!(reg.close_session(&summary.session_id));
+
+        // Also verify variable-atom DMTJ v2 solvent evaporation streaming (24 -> 12 atoms)
+        let dmtj = demo_path.join("demo_evap.dmtj");
+        let dsum = reg.open_session(&dmtj, Some(&gro), 4500).unwrap();
+        assert_eq!(dsum.format, "dmtj");
+        assert!(dsum.has_variable_atoms);
+        assert_eq!(dsum.total_atoms_in_xtc, 24);
+        assert_eq!(dsum.min_atoms_in_traj, 12);
+
+        let dpkt0 = reg.get_frame_binary(&dsum.session_id, 0, true).unwrap();
+        let atoms0 = u32::from_le_bytes([dpkt0[16], dpkt0[17], dpkt0[18], dpkt0[19]]);
+        let flags0 = u32::from_le_bytes([dpkt0[20], dpkt0[21], dpkt0[22], dpkt0[23]]);
+        assert_eq!(atoms0, 24);
+        assert_eq!(flags0 & 4, 0);
+
+        let dpkt22 = reg.get_frame_binary(&dsum.session_id, 22, true).unwrap();
+        let atoms22 = u32::from_le_bytes([dpkt22[16], dpkt22[17], dpkt22[18], dpkt22[19]]);
+        let flags22 = u32::from_le_bytes([dpkt22[20], dpkt22[21], dpkt22[22], dpkt22[23]]);
+        assert_eq!(atoms22, 12);
+        assert_eq!(flags22 & 4, 4);
+
         let _ = fs::remove_dir_all(&tmp);
     }
 

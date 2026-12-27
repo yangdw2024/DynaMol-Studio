@@ -117,9 +117,11 @@ class FrontendContractTests(unittest.TestCase):
         self.assertNotIn("dangerouslySetInnerHTML", mcp_tab)
         import re
         tool_cards = re.findall(r'\{\s*name:\s*"([^"]+)",\s*desc:', mcp_tab)
-        self.assertEqual(len(tool_cards), 20, f"Expected 20 MCP tool cards, got {len(tool_cards)}: {tool_cards}")
+        self.assertEqual(len(tool_cards), 22, f"Expected 22 MCP tool cards, got {len(tool_cards)}: {tool_cards}")
         self.assertIn("inspect_xtc_trajectory", tool_cards)
         self.assertIn("seed_demo_workspace", tool_cards)
+        self.assertIn("inspect_edr_energy", tool_cards)
+        self.assertIn("audit_topology_and_qc_couplings", tool_cards)
 
         # Verify all 6 v0.5-prep full-closure contracts
         vp = (REPO_ROOT / "src" / "panels" / "MoleculeViewport3D.tsx").read_text(encoding="utf-8")
@@ -148,10 +150,13 @@ class FrontendContractTests(unittest.TestCase):
 
         struct_tab = (REPO_ROOT / "src" / "tabs" / "StructureTab.tsx").read_text(encoding="utf-8")
         self.assertIn("integrateItpIntoTop", struct_tab)
+        self.assertIn("auditTopologyPreflight", struct_tab)
         self.assertIn("tokenizeCliArgs", struct_tab)
         self.assertIn("frameCursorRef", vp)
-        self.assertIn("外部 MCP (20 工具)", mcp_tab)
+        self.assertIn("dmtj_files", vp)
+        self.assertIn("外部 MCP (22 工具)", mcp_tab)
         self.assertNotIn("18 工具", mcp_tab)
+        self.assertNotIn("20 工具", mcp_tab)
 
         app_tsx = (REPO_ROOT / "src" / "App.tsx").read_text(encoding="utf-8")
         self.assertIn("dryRunCommands={s.dryRunCommands}", app_tsx)
@@ -159,7 +164,15 @@ class FrontendContractTests(unittest.TestCase):
         eco_panel = (REPO_ROOT / "src" / "panels" / "DualEngineEcosystemPanel.tsx").read_text(encoding="utf-8")
         self.assertIn("dynamol.run_bundle.v1", eco_panel)
         self.assertIn("molnova.scene.v1", eco_panel)
+        self.assertIn("opv.qc_couplings.v1", eco_panel)
+        self.assertIn("buildMolforgePipeline", eco_panel)
         self.assertIn("Equilibration Gatekeeper", eco_panel)
+
+        vite_cfg = (REPO_ROOT / "vite.config.ts").read_text(encoding="utf-8")
+        self.assertIn("vendor-3dmol", vite_cfg)
+        self.assertIn("vendor-echarts", vite_cfg)
+        self.assertIn("vendor-dockview", vite_cfg)
+        self.assertFalse((REPO_ROOT / "src" / "components" / "MoleculeViewport.tsx").exists())
 
         tuner_panel = (REPO_ROOT / "src" / "panels" / "HardwareTunerPanel.tsx").read_text(encoding="utf-8")
         self.assertIn("sm_120", tuner_panel)
@@ -243,6 +256,7 @@ class FrontendContractTests(unittest.TestCase):
 
     def test_mcp_smoke_script_compiles(self):
         py_compile.compile(str(REPO_ROOT / "tests" / "mcp_job_smoke.py"), doraise=True)
+        py_compile.compile(str(REPO_ROOT / "tests" / "ci_real_gmx_and_daemon_e2e.py"), doraise=True)
 
 
 if __name__ == "__main__":

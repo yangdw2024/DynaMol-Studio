@@ -8,6 +8,7 @@ import type {
   DualConcurrencyPlan,
   DualEngineRunRequest,
   DynamolRunBundle,
+  EdrFileSummary,
   EquilibrationGateVerdict,
   ExecutionTarget,
   GroPreview,
@@ -20,6 +21,7 @@ import type {
   MmpbsaResultSummary,
   MolnovaSceneRequest,
   MolnovaSceneV1,
+  OpvQcCouplingsV1,
   OpvWorkflowTemplate,
   ParsedGmxfFrame,
   RunBundleExportRequest,
@@ -31,6 +33,7 @@ import type {
   SolventDeleteStrategy,
   SshProfile,
   Structure3DData,
+  TopologyPreflightReport,
   ValidationResult,
   WorkspaceOverview,
   XtcTrajectorySummary,
@@ -1860,3 +1863,105 @@ export async function buildMolnovaRenderCommand(params: {
     workDir: params.workDir ?? null,
   });
 }
+
+export async function inspectEdr(edrPath: string): Promise<EdrFileSummary> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<EdrFileSummary>("inspect_edr_cmd", { edrPath });
+    }
+    return {
+      file_name: edrPath.split(/[/\\]/).pop() || "md.edr",
+      file_version: 5,
+      double_precision: false,
+      total_frames: 24,
+      start_time_ps: 0,
+      end_time_ps: 230,
+      terms: [
+        { index: 0, name: "Potential", unit: "kJ/mol" },
+        { index: 1, name: "Temperature", unit: "K" },
+        { index: 2, name: "Pressure", unit: "bar" },
+      ],
+    };
+  }
+  return invoke("inspect_edr_cmd", { edrPath });
+}
+
+export async function auditTopologyPreflight(params: {
+  topPath: string;
+  structurePath?: string | null;
+  defines?: string[];
+}): Promise<TopologyPreflightReport> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<TopologyPreflightReport>("audit_topology_cmd", {
+        topPath: params.topPath,
+        structurePath: params.structurePath ?? null,
+        defines: params.defines ?? [],
+      });
+    }
+    return {
+      top_file: params.topPath.split(/[/\\]/).pop() || "topol.top",
+      passed: true,
+      directive_order_ok: true,
+      defined_atomtypes_count: 7,
+      total_topology_atoms: 24,
+      structure_atoms: 24,
+      atom_count_matched: true,
+      net_charge_e: 0.0,
+      is_charge_neutral: true,
+      counter_ion_hint: null,
+      resolved_local_includes: ["chcl3.itp"],
+      external_forcefield_includes: [],
+      missing_local_includes: [],
+      undefined_molecules: [],
+      molecule_summaries: [
+        { name: "PM6", count: 1, atoms_per_mol: 8, charge_per_mol_e: 0, subtotal_atoms: 8, subtotal_charge_e: 0 },
+        { name: "CHCl3", count: 4, atoms_per_mol: 4, charge_per_mol_e: 0, subtotal_atoms: 16, subtotal_charge_e: 0 },
+      ],
+      warnings: [],
+    };
+  }
+  return invoke("audit_topology_cmd", {
+    topPath: params.topPath,
+    structurePath: params.structurePath ?? null,
+    defines: params.defines ?? [],
+  });
+}
+
+export async function inspectQcCouplings(workDir: string): Promise<OpvQcCouplingsV1[]> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<OpvQcCouplingsV1[]>("inspect_qc_couplings_cmd", { workDir });
+    }
+    return [];
+  }
+  return invoke("inspect_qc_couplings_cmd", { workDir });
+}
+
+export async function buildMolforgePipeline(params: {
+  workDir: string;
+  dynamolExe: string;
+  device?: string;
+  ntomp?: number;
+}): Promise<CommandSpec[]> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec[]>("build_molforge_pipeline_cmd", params);
+    }
+    return [
+      {
+        program: params.dynamolExe,
+        args: ["run", "--gro", "demo_md.gro", "--top", "topol.top", "--mdp", "md.mdp", "--device", params.device || "cuda", "--fast"],
+        stdin: null,
+        description: "DynaMol GPU 薄膜动力学 (MolForge 契约包)",
+      },
+    ];
+  }
+  return invoke("build_molforge_pipeline_cmd", {
+    workDir: params.workDir,
+    dynamolExe: params.dynamolExe,
+    device: params.device ?? "cuda",
+    ntomp: params.ntomp ?? 8,
+  });
+}
+

@@ -155,7 +155,7 @@ pub fn parse_csv_as_xvg(path: &Path, max_points_per_series: usize) -> Result<Xvg
     })
 }
 
-/// 解析 GROMACS .xvg 或 DynaMol OPV .csv 图表文件（支持 @ title / xaxis / yaxis / sN legend，兼容 UTF-16/UTF-8 BOM）
+/// 解析 GROMACS .xvg / 二进制 .edr 或 DynaMol OPV .csv 图表文件（支持 @ title / xaxis / yaxis / sN legend，兼容 UTF-16/UTF-8 BOM）
 pub fn parse_xvg_file(path: &Path, max_points_per_series: usize) -> Result<XvgData, CoreError> {
     if path
         .extension()
@@ -163,6 +163,13 @@ pub fn parse_xvg_file(path: &Path, max_points_per_series: usize) -> Result<XvgDa
         .is_some_and(|e| e.eq_ignore_ascii_case("csv"))
     {
         return parse_csv_as_xvg(path, max_points_per_series);
+    }
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("edr"))
+    {
+        return crate::edr::parse_edr_file(path, max_points_per_series);
     }
     let raw = read_text_file_bounded(path, MAX_TEXT_READ_BYTES)?;
     let mut title = path

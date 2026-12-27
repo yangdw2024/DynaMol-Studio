@@ -90,3 +90,53 @@ jobs:
 
       - name: Run cross-manifest and frontend contract tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  real-gmx-physics-e2e:
+    name: Real GROMACS Physics & Daemon E2E (ubuntu-22.04)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install real GROMACS engine
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev gromacs
+          gmx --version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Build production Web UI bundle (split chunks)
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust workspace target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Build gmx-mcp, gmx-studio-daemon & gmx-studio-sa-delete
+        run: cargo build -p gmx-mcp --bins
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run live GROMACS grompp + mdrun + .edr + .xtc/.dmtj + Daemon & MCP E2E
+        run: |
+          python -B tests/ci_real_gmx_and_daemon_e2e.py \
+            --daemon-bin target/debug/gmx-studio-daemon \
+            --mcp-bin target/debug/gmx-mcp \
+            --dist-dir dist \
+            --require-real-gmx \
+            --gmx-bin gmx
+

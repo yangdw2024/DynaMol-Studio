@@ -5,11 +5,14 @@ use gmx_core::{
         check_binary_trajectory_integrity, evaluate_equilibration_gate, lint_and_tune_mdp,
         plan_dual_gpu_concurrency, probe_host_hardware_and_gmx,
     },
+    dmtj::scan_dmtj_index,
     ecosystem::{
-        build_dual_engine_md_commands, build_dynamol_opv_analysis_command, build_molnova_command,
-        export_dynamol_run_bundle, export_molnova_scene_file, inspect_dynamol_run_bundle,
+        build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
+        build_molforge_opv_pipeline, build_molnova_command, export_dynamol_run_bundle,
+        export_molnova_scene_file, inspect_dynamol_run_bundle, inspect_opv_qc_couplings_dir,
         DualEngineRunRequest, MdEngineKind, MolnovaSceneRequest, RunBundleExportRequest,
     },
+    edr::parse_edr_with_summary,
     jobs::{execution_report, Jobs},
     runner::{
         build_analysis_command, build_full_md_pipeline, convert_ps_to_mmpbsa_frames,
@@ -18,6 +21,7 @@ use gmx_core::{
     targets::{build_ssh_command, ExecutionTarget},
     telemetry::read_md_telemetry_incremental,
     text::validate_engine_executable_path,
+    topology_lint::audit_topology_preflight,
     validation::{
         extract_grompp_warnings, parse_gro_preview, record_maxwarn_override_manifest,
         validate_gro_structure, validate_maxwarn, validate_md_log, DEFAULT_MAXWARN,
@@ -276,9 +280,43 @@ pub struct InspectXtcParams {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct SeedDemoParams {
     #[schemars(
-        description = "Parent directory where the self-contained 'demo_box/' OPV PM6:CF 24-atom + 24-frame .xtc sample workspace will be created"
+        description = "Parent directory where the self-contained 'demo_box/' OPV PM6:CF 24-atom + 24-frame .xtc/.edr/.dmtj sample workspace will be created"
     )]
     pub base_dir: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct InspectEdrParams {
+    #[schemars(
+        description = "Path to a GROMACS .edr binary energy file (enx v1..v5, single or double precision) to inspect natively without invoking gmx energy"
+    )]
+    pub edr_path: String,
+    #[serde(default)]
+    #[schemars(
+        description = "Maximum downsampled data points per thermodynamic series to return (default: 400)"
+    )]
+    pub max_points: Option<usize>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AuditTopologyAndQcParams {
+    #[schemars(description = "Path to the root GROMACS / DynaMol .top topology file")]
+    pub top_path: String,
+    #[serde(default)]
+    #[schemars(
+        description = "Optional matching .gro or .pdb structure file to verify exact atom-count parity"
+    )]
+    pub structure_path: Option<String>,
+    #[serde(default)]
+    #[schemars(
+        description = "Optional preprocessor macro symbols to define during #ifdef/#ifndef expansion (e.g. ['POSRES'])"
+    )]
+    pub defines: Vec<String>,
+    #[serde(default)]
+    #[schemars(
+        description = "Optional workspace directory to scan for MolForge v0.13.0 opv.qc_couplings.v1 JSON sidecars and build a 1-click DynaMol transport pipeline"
+    )]
+    pub workspace_dir: Option<String>,
 }
 
 fn is_safe_simple_filename(name: &str, expected_ext: Option<&str>) -> bool {
@@ -1074,41 +1112,127 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Index a GROMACS .xtc binary trajectory via pure-Rust sparse XDR header scanning (zero 3DF decompression overhead), returning frame count, time span (ps), median dt, and optional .gro/.pdb topology atom-count compatibility."
+        description = "Index a GROMACS .xtc or DynaMol .dmtj (v1/v2 variable-atom evaporation) binary trajectory via pure-Rust sparse header scanning, returning format, frame count, atom count range, time span (ps), and optional .gro/.pdb topology compatibility."
     )]
     async fn inspect_xtc_trajectory(
         &self,
         #[tool(aggr)] params: InspectXtcParams,
     ) -> Result<CallToolResult, McpError> {
         let xtc_p = Path::new(&params.xtc_path);
-        match scan_or_load_xtc_index(xtc_p) {
-            Ok((natoms, frames)) => {
-                let topo_match = if let Some(ref tp) = params.topology_path {
-                    let reg = XtcSessionRegistry::default();
-                    match reg.open_session(xtc_p, Some(Path::new(tp)), 4500) {
-                        Ok(s) => serde_json::json!({
-                            "compatible": true,
-                            "match_mode": s.match_mode,
-                            "streamed_atoms": s.streamed_atoms,
-                        }),
-                        Err(e) => serde_json::json!({
-                            "compatible": false,
-                            "error": e.to_string(),
-                        }),
-                    }
-                } else {
-                    serde_json::Value::Null
-                };
-                Ok(CallToolResult::success(vec![Content::json(
+        let is_dmtj = xtc_p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.eq_ignore_ascii_case("dmtj"))
+            .unwrap_or(false);
+
+        let topo_match = if let Some(ref tp) = params.topology_path {
+            let reg = XtcSessionRegistry::default();
+            match reg.open_session(xtc_p, Some(Path::new(tp)), 4500) {
+                Ok(s) => serde_json::json!({
+                    "compatible": true,
+                    "format": s.format,
+                    "match_mode": s.match_mode,
+                    "streamed_atoms": s.streamed_atoms,
+                    "has_variable_atoms": s.has_variable_atoms,
+                    "min_atoms_in_traj": s.min_atoms_in_traj,
+                }),
+                Err(e) => serde_json::json!({
+                    "compatible": false,
+                    "error": e.to_string(),
+                }),
+            }
+        } else {
+            serde_json::Value::Null
+        };
+
+        if is_dmtj {
+            match scan_dmtj_index(xtc_p) {
+                Ok(idx) => Ok(CallToolResult::success(vec![Content::json(
                     serde_json::json!({
                         "xtc_path": params.xtc_path,
+                        "format": format!("dmtj_v{}", idx.version),
+                        "natoms": idx.initial_atoms,
+                        "min_atoms": idx.min_atoms,
+                        "max_atoms": idx.max_atoms,
+                        "has_variable_atoms": idx.has_variable_atoms,
+                        "total_frames": idx.frames.len(),
+                        "start_time_ps": idx.frames.first().map(|f| f.time_ps).unwrap_or(0.0),
+                        "end_time_ps": idx.frames.last().map(|f| f.time_ps).unwrap_or(0.0),
+                        "first_step": idx.frames.first().map(|f| f.step).unwrap_or(0),
+                        "last_step": idx.frames.last().map(|f| f.step).unwrap_or(0),
+                        "topology_check": topo_match,
+                    }),
+                )?])),
+                Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            }
+        } else {
+            match scan_or_load_xtc_index(xtc_p) {
+                Ok((natoms, frames)) => Ok(CallToolResult::success(vec![Content::json(
+                    serde_json::json!({
+                        "xtc_path": params.xtc_path,
+                        "format": "xtc",
                         "natoms": natoms,
+                        "min_atoms": natoms,
+                        "max_atoms": natoms,
+                        "has_variable_atoms": false,
                         "total_frames": frames.len(),
                         "start_time_ps": frames.first().map(|f| f.time_ps).unwrap_or(0.0),
                         "end_time_ps": frames.last().map(|f| f.time_ps).unwrap_or(0.0),
                         "first_step": frames.first().map(|f| f.step).unwrap_or(0),
                         "last_step": frames.last().map(|f| f.step).unwrap_or(0),
                         "topology_check": topo_match,
+                    }),
+                )?])),
+                Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+            }
+        }
+    }
+
+    #[tool(
+        description = "Seed a self-contained built-in 24-atom OPV PM6:CF demo workspace ('demo_box/') with real .xtc, enx v5 .edr, variable-atom .dmtj, opv.qc_couplings.v1 JSON, self-contained .top/.itp, .gro, .mdp, .xvg, md.log, and FINAL_RESULTS_MMPBSA.dat."
+    )]
+    async fn seed_demo_workspace(
+        &self,
+        #[tool(aggr)] params: SeedDemoParams,
+    ) -> Result<CallToolResult, McpError> {
+        match seed_demo_workspace(Path::new(&params.base_dir)) {
+            Ok(summary) => Ok(CallToolResult::success(vec![Content::json(summary)?])),
+            Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        }
+    }
+
+    #[tool(
+        description = "Parse a GROMACS .edr binary energy file (enx v1..v5 XDR, single or double precision) in pure Rust without calling gmx energy, returning thermodynamic term metadata, frame count, and mean/min/final statistics."
+    )]
+    async fn inspect_edr_energy(
+        &self,
+        #[tool(aggr)] params: InspectEdrParams,
+    ) -> Result<CallToolResult, McpError> {
+        let cap = params.max_points.unwrap_or(400).clamp(50, 5000);
+        match parse_edr_with_summary(Path::new(&params.edr_path), cap) {
+            Ok((summary, xvg)) => {
+                let stats: Vec<serde_json::Value> = xvg
+                    .series
+                    .iter()
+                    .map(|s| {
+                        let n = s.points.len().max(1) as f64;
+                        let sum: f64 = s.points.iter().map(|p| p[1]).sum();
+                        let mean = sum / n;
+                        let first = s.points.first().map(|p| p[1]).unwrap_or(0.0);
+                        let last = s.points.last().map(|p| p[1]).unwrap_or(0.0);
+                        serde_json::json!({
+                            "label": s.label,
+                            "samples": s.points.len(),
+                            "mean": (mean * 1000.0).round() / 1000.0,
+                            "initial": (first * 1000.0).round() / 1000.0,
+                            "final": (last * 1000.0).round() / 1000.0,
+                        })
+                    })
+                    .collect();
+                Ok(CallToolResult::success(vec![Content::json(
+                    serde_json::json!({
+                        "summary": summary,
+                        "series_statistics": stats,
                     }),
                 )?]))
             }
@@ -1117,14 +1241,40 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Seed a self-contained built-in 24-atom OPV PM6:CF demo workspace ('demo_box/') with a real 24-frame 3DF-compressed .xtc trajectory, .gro, .top, .itp, .mdp, .xvg, md.log, and FINAL_RESULTS_MMPBSA.dat."
+        description = "Run a pure-Rust GROMACS/DynaMol topology pre-flight audit (#include/#define/#ifdef expansion, [ atomtypes ] directive order, .gro/.pdb atom-count parity, exact net charge & genion counter-ion prescription) plus optional MolForge opv.qc_couplings.v1 sidecar discovery."
     )]
-    async fn seed_demo_workspace(
+    async fn audit_topology_and_qc_couplings(
         &self,
-        #[tool(aggr)] params: SeedDemoParams,
+        #[tool(aggr)] params: AuditTopologyAndQcParams,
     ) -> Result<CallToolResult, McpError> {
-        match seed_demo_workspace(Path::new(&params.base_dir)) {
-            Ok(summary) => Ok(CallToolResult::success(vec![Content::json(summary)?])),
+        let top_p = Path::new(&params.top_path);
+        let struct_opt = params
+            .structure_path
+            .as_deref()
+            .filter(|s| !s.is_empty())
+            .map(Path::new);
+        match audit_topology_preflight(top_p, struct_opt, &params.defines) {
+            Ok(report) => {
+                let ws_dir = params
+                    .workspace_dir
+                    .as_deref()
+                    .filter(|s| !s.is_empty())
+                    .map(Path::new)
+                    .or_else(|| top_p.parent());
+                let qc_sidecars = ws_dir
+                    .and_then(|d| inspect_opv_qc_couplings_dir(d).ok())
+                    .unwrap_or_default();
+                let pipeline_preview = ws_dir
+                    .filter(|_| !qc_sidecars.is_empty())
+                    .and_then(|d| build_molforge_opv_pipeline(d, "dynamol", "cuda", 8).ok());
+                Ok(CallToolResult::success(vec![Content::json(
+                    serde_json::json!({
+                        "topology_audit": report,
+                        "qc_couplings_sidecars": qc_sidecars,
+                        "molforge_dynamol_pipeline": pipeline_preview,
+                    }),
+                )?]))
+            }
             Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
         }
     }
@@ -1153,13 +1303,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mcp_server_initializes_cleanly_with_all_20_tools() {
+    fn mcp_server_initializes_cleanly_with_all_22_tools() {
         let server = GmxMcpServer::new();
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert_eq!(info.server_info.name, "gmx-mcp");
         assert_eq!(info.server_info.version, "0.4.1");
         let tools = GmxMcpServer::tool_box().list();
-        assert_eq!(tools.len(), 20);
+        assert_eq!(tools.len(), 22);
     }
 }
