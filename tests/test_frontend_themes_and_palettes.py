@@ -147,6 +147,8 @@ class FrontendContractTests(unittest.TestCase):
 
         tauri_conf = (REPO_ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
         self.assertNotIn('"csp": null', tauri_conf)
+        self.assertIn('"icons/icon.ico"', tauri_conf)
+        self.assertIn('"icons/icon.icns"', tauri_conf)
 
     def test_no_legacy_hardcoded_dark_slate_or_uppercase_css(self):
         src_root = REPO_ROOT / "src"
