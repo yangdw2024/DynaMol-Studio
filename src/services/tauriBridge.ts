@@ -4,6 +4,7 @@ import type {
   BenchmarkSuitePlan,
   BinaryIntegrityReport,
   CommandSpec,
+  DemoWorkspaceSummary,
   DualConcurrencyPlan,
   DualEngineRunRequest,
   DynamolRunBundle,
@@ -16,9 +17,11 @@ import type {
   MdpAuditReport,
   MdTelemetrySnapshot,
   MmpbsaConfig,
+  MmpbsaResultSummary,
   MolnovaSceneRequest,
   MolnovaSceneV1,
   OpvWorkflowTemplate,
+  ParsedGmxfFrame,
   RunBundleExportRequest,
   RunBundleSummary,
   SchedulerKind,
@@ -30,6 +33,7 @@ import type {
   Structure3DData,
   ValidationResult,
   WorkspaceOverview,
+  XtcTrajectorySummary,
   XvgData,
 } from "../types/gromacs";
 
@@ -39,7 +43,7 @@ export function isTauriRuntime(): boolean {
 
 let cachedDaemonAvailable: boolean | null = null;
 
-async function isHeadlessDaemonAvailable(): Promise<boolean> {
+export async function isHeadlessDaemonAvailable(): Promise<boolean> {
   if (isTauriRuntime() || typeof window === "undefined") return false;
   if (cachedDaemonAvailable !== null) return cachedDaemonAvailable;
   try {
@@ -57,15 +61,30 @@ async function isHeadlessDaemonAvailable(): Promise<boolean> {
   }
 }
 
-async function invokeDaemonRpc<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
-  const token = typeof localStorage !== "undefined" ? localStorage.getItem("gmx_studio_daemon_token") : null;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+export async function hasNativeBackend(): Promise<boolean> {
+  if (isTauriRuntime()) return true;
+  return isHeadlessDaemonAvailable();
+}
+
+function buildDaemonAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const token =
+    typeof localStorage !== "undefined"
+      ? localStorage.getItem("gmx_studio_daemon_token")
+      : null;
+  const headers: Record<string, string> = { ...extra };
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
+  return headers;
+}
+
+async function invokeDaemonRpc<T>(
+  cmd: string,
+  args: Record<string, unknown> = {}
+): Promise<T> {
   const res = await fetch("/api/invoke", {
     method: "POST",
-    headers,
+    headers: buildDaemonAuthHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ cmd, args }),
   });
   const payload = (await res.json()) as { ok?: boolean; data?: T; error?: string };
@@ -84,12 +103,12 @@ export async function inspectWorkspace(workspaceDir: string): Promise<WorkspaceO
       workspace_dir: workspaceDir,
       exists: true,
       pdb_files: ["protein.pdb"],
-      gro_files: ["processed.gro", "newbox.gro", "solv.gro", "ions.gro", "em.gro", "nvt.gro", "npt.gro", "md.gro"],
+      gro_files: ["demo_md.gro", "processed.gro", "newbox.gro", "solv.gro", "ions.gro", "em.gro", "nvt.gro", "npt.gro", "md.gro"],
       top_files: ["topol.top", "system.top"],
-      itp_files: ["posre.itp", "pm6_resp.itp", "btp_resp.itp"],
+      itp_files: ["posre.itp", "chcl3.itp", "pm6_resp.itp", "btp_resp.itp"],
       mdp_files: ["ions.mdp", "em.mdp", "nvt.mdp", "npt.mdp", "md.mdp"],
       tpr_files: ["em.tpr", "nvt.tpr", "npt.tpr", "md.tpr"],
-      xtc_files: ["md.xtc", "md_center.xtc"],
+      xtc_files: ["demo_md.xtc", "md.xtc", "md_center.xtc"],
       dmtj_files: ["outputs/evap_film.dmtj"],
       edr_files: ["em.edr", "nvt.edr", "npt.edr", "md.edr"],
       ndx_files: ["index.ndx"],
@@ -134,6 +153,12 @@ export async function loadStructure3D(
   maxSolventAtoms = 4500
 ): Promise<Structure3DData> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<Structure3DData>("load_structure_3d_cmd", {
+        path,
+        maxSolventAtoms,
+      });
+    }
     return {
       file_name: path.split(/[/\\]/).pop() || "md.gro",
       format: "gro",
@@ -159,11 +184,17 @@ export async function loadStructure3D(
 
 export async function parseGroPreview(groPath: string, maxAtoms = 6000): Promise<GroPreview> {
   if (!isTauriRuntime()) {
-    // Demo synthetic membrane + solvent box for browser preview
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<GroPreview>("parse_gro_preview_cmd", { groPath, maxAtoms });
+    }
     const atoms = [];
     for (let i = 0; i < 600; i++) {
       const isSolvent = i >= 220;
-      const layer = isSolvent ? (i % 2 === 0 ? 6.2 + (i % 35) * 0.1 : 0.4 + (i % 20) * 0.08) : 2.8 + Math.sin(i * 0.25) * 1.1;
+      const layer = isSolvent
+        ? i % 2 === 0
+          ? 6.2 + (i % 35) * 0.1
+          : 0.4 + (i % 20) * 0.08
+        : 2.8 + Math.sin(i * 0.25) * 1.1;
       atoms.push({
         res_name: isSolvent ? "SOL" : i % 3 === 0 ? "LIG" : "PRO",
         atom_name: isSolvent ? "OW" : "CA",
@@ -186,6 +217,9 @@ export async function parseGroPreview(groPath: string, maxAtoms = 6000): Promise
 
 export async function parseXvg(xvgPath: string, maxPoints = 2000): Promise<XvgData> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<XvgData>("parse_xvg_cmd", { xvgPath, maxPoints });
+    }
     const pts1: [number, number][] = Array.from({ length: 60 }, (_, i) => [
       i * 100,
       0.12 + 0.15 * (1 - Math.exp(-i / 12)) + Math.sin(i * 0.4) * 0.018,
@@ -202,6 +236,9 @@ export async function parseXvg(xvgPath: string, maxPoints = 2000): Promise<XvgDa
 
 export async function validateGro(groPath: string): Promise<ValidationResult> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<ValidationResult>("validate_gro_cmd", { groPath });
+    }
     return {
       status: "PASS",
       issues: [],
@@ -213,6 +250,9 @@ export async function validateGro(groPath: string): Promise<ValidationResult> {
 
 export async function validateLog(logPath: string): Promise<ValidationResult> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<ValidationResult>("validate_log_cmd", { logPath });
+    }
     return {
       status: "PASS",
       issues: [],
@@ -224,6 +264,9 @@ export async function validateLog(logPath: string): Promise<ValidationResult> {
 
 export async function buildMdPipeline(cfg: MdPipelineConfig): Promise<CommandSpec[]> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec[]>("build_md_pipeline_cmd", { cfg });
+    }
     const mw = cfg.maxwarn ?? 0;
     return [
       {
@@ -257,18 +300,145 @@ export async function buildMdpFile(params: {
   tauT: number;
   annealTemps?: string;
   annealTimes?: string;
+  tcGrps?: string;
+  plumedCv?: string;
+  plumedAtoms?: string;
+  plumedBiasfactor?: number;
+  plumedHeight?: number;
+  plumedSigma?: number;
+  plumedMin?: number;
+  plumedMax?: number;
+  plumedBins?: number;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    return `; Generated by GROMACS Studio (${params.kind})\nintegrator = md\ndt = ${params.dt}\nnsteps = ${params.nsteps}\nref_t = ${params.tempK}\ntau_t = ${params.tauT}\n`;
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("build_mdp_file_cmd", params);
+    }
+    if (params.kind === "plumed_metad") {
+      return `# PLUMED Metadynamics\ncv1: ${params.plumedCv || "DISTANCE"} ATOMS=${params.plumedAtoms || "1,8"}\nMETAD LABEL=metad ARG=cv1 PACE=500 HEIGHT=${params.plumedHeight ?? 1.2} SIGMA=${params.plumedSigma ?? 0.05} BIASFACTOR=${params.plumedBiasfactor ?? 10} TEMP=${params.tempK} FILE=HILLS\nPRINT ARG=cv1,metad.bias STRIDE=100 FILE=COLVAR\n`;
+    }
+    if (params.kind === "plumed_abf") {
+      return `# PLUMED DRR / ABF\ncv1: ${params.plumedCv || "DISTANCE"} ATOMS=${params.plumedAtoms || "1,8"}\nDRR LABEL=abf ARG=cv1 FULLSAMPLES=500 GRID_MIN=${params.plumedMin ?? 0.2} GRID_MAX=${params.plumedMax ?? 2.5} GRID_BIN=${params.plumedBins ?? 50}\nPRINT ARG=cv1 STRIDE=100 FILE=COLVAR\n`;
+    }
+    return `; Generated by GROMACS Studio (${params.kind})\nintegrator = md\ndt = ${params.dt}\nnsteps = ${params.nsteps}\ntc-grps = ${params.tcGrps || "System"}\nref_t = ${params.tempK}\ntau_t = ${params.tauT}\n`;
   }
-  return invoke("build_mdp_file_cmd", params);
+  return invoke("build_mdp_file_cmd", {
+    ...params,
+    annealTemps: params.annealTemps ?? null,
+    annealTimes: params.annealTimes ?? null,
+    tcGrps: params.tcGrps ?? null,
+    plumedCv: params.plumedCv ?? null,
+    plumedAtoms: params.plumedAtoms ?? null,
+    plumedBiasfactor: params.plumedBiasfactor ?? null,
+    plumedHeight: params.plumedHeight ?? null,
+    plumedSigma: params.plumedSigma ?? null,
+    plumedMin: params.plumedMin ?? null,
+    plumedMax: params.plumedMax ?? null,
+    plumedBins: params.plumedBins ?? null,
+  });
 }
 
 export async function buildMmpbsaIn(cfg: MmpbsaConfig): Promise<string> {
   if (!isTauriRuntime()) {
-    return `&general\nstartframe=${cfg.startframe},\nendframe=${cfg.endframe},\ninterval=${cfg.interval},\n/\n`;
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("build_mmpbsa_in_cmd", { cfg });
+    }
+    return `&general\nsys_name="GROMACS-Studio-MMPBSA",\nstartframe=${cfg.startframe},\nendframe=${cfg.endframe},\ninterval=${cfg.interval},\ntemperature=${(cfg.temperature ?? 298.15).toFixed(2)},\n/\n`;
   }
   return invoke("build_mmpbsa_in_cmd", { cfg });
+}
+
+export async function buildMmpbsaRunCommand(params: {
+  exe: string;
+  inputIn: string;
+  tpr: string;
+  xtc: string;
+  ndx: string;
+  top?: string | null;
+  receptorGroup: number;
+  ligandGroup: number;
+  outputDat: string;
+  ffPreset?: string | null;
+}): Promise<CommandSpec> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec>("build_mmpbsa_run_cmd", params);
+    }
+    const mode = (params.ffPreset || "gromacs_tpr_native").trim();
+    if (mode === "gromacs_tpr_native" && (!params.top || !params.top.trim())) {
+      throw new Error(
+        "原生 GROMACS TPR 模式 (gromacs_tpr_native) 必须提供非空 -cp 拓扑文件（如 topol.top）"
+      );
+    }
+    const args = [
+      "-O",
+      "-i",
+      params.inputIn,
+      "-cs",
+      params.tpr,
+      "-ct",
+      params.xtc,
+      "-ci",
+      params.ndx,
+      "-cg",
+      String(params.receptorGroup),
+      String(params.ligandGroup),
+    ];
+    if (params.top && params.top.trim()) {
+      args.push("-cp", params.top.trim());
+    }
+    args.push("-o", params.outputDat, "-nogui");
+    return {
+      program: params.exe || "gmx_MMPBSA",
+      args,
+      stdin: null,
+      description: `gmx_MMPBSA (${params.xtc} -> ${params.outputDat})`,
+    };
+  }
+  return invoke("build_mmpbsa_run_cmd", {
+    ...params,
+    top: params.top ?? null,
+    ffPreset: params.ffPreset ?? null,
+  });
+}
+
+export async function parseMmpbsaResults(datPath: string): Promise<MmpbsaResultSummary> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<MmpbsaResultSummary>("parse_mmpbsa_results_cmd", { datPath });
+    }
+    return {
+      source_path: `${datPath} (浏览器预览示例)`,
+      terms: [
+        { component: "ΔVDWAALS", average: -34.82, sd_prop: 0.45, sd: 1.92, sem: 0.39 },
+        { component: "ΔEEL", average: -18.64, sd_prop: 0.62, sd: 2.41, sem: 0.49 },
+        { component: "ΔEGB", average: 24.15, sd_prop: 0.51, sd: 1.85, sem: 0.38 },
+        { component: "ΔESURF", average: -4.38, sd_prop: 0.08, sd: 0.24, sem: 0.05 },
+        { component: "ΔGGAS", average: -53.46, sd_prop: 0.77, sd: 2.98, sem: 0.61 },
+        { component: "ΔGSOLV", average: 19.77, sd_prop: 0.52, sd: 1.88, sem: 0.38 },
+        { component: "ΔTOTAL", average: -33.69, sd_prop: 0.93, sd: 3.12, sem: 0.64 },
+      ],
+      delta_g_gas: -53.46,
+      delta_g_solv: 19.77,
+      delta_total: -33.69,
+      delta_total_sem: 0.64,
+    };
+  }
+  return invoke("parse_mmpbsa_results_cmd", { datPath });
+}
+
+export async function parseNdxGroups(ndxPath: string): Promise<Array<[number, string]>> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<Array<[number, string]>>("parse_ndx_cmd", { ndxPath });
+    }
+    return [
+      [0, "System"],
+      [1, "Protein"],
+      [13, "LIG"],
+    ];
+  }
+  return invoke("parse_ndx_cmd", { ndxPath });
 }
 
 export async function buildAnalysisCommand(params: {
@@ -287,6 +457,9 @@ export async function buildAnalysisCommand(params: {
   out: string;
 }): Promise<CommandSpec | null> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec | null>("build_analysis_cmd", params);
+    }
     return {
       program: params.gmx,
       args: [params.key, "-s", params.tpr, "-f", params.xtc, "-o", params.out],
@@ -303,6 +476,13 @@ export async function convertMmpbsaFrames(
   dtPs: number
 ): Promise<[number, number]> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<[number, number]>("convert_mmpbsa_frames_cmd", {
+        startPs,
+        endPs,
+        dtPs,
+      });
+    }
     const s = Math.max(0, Math.floor(startPs / Math.max(dtPs, 0.001))) + 1;
     const e = Math.max(s, Math.floor(endPs / Math.max(dtPs, 0.001)) + 1);
     return [s, e];
@@ -319,6 +499,12 @@ export async function deleteSolventSa(params: {
   deleteCount: number;
   strategy: SolventDeleteStrategy;
 }): Promise<SolventDeleteResult> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<SolventDeleteResult>("delete_solvent_sa_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程模式下执行事务级 SA 删溶剂操作。");
+  }
   return invoke("delete_solvent_sa_cmd", params);
 }
 
@@ -331,6 +517,9 @@ export async function recordMaxwarnOverride(params: {
   command: string;
 }): Promise<string> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("record_maxwarn_override_cmd", params);
+    }
     return `${params.workDir}/simulation_manifest.json`;
   }
   return invoke("record_maxwarn_override_cmd", params);
@@ -338,6 +527,9 @@ export async function recordMaxwarnOverride(params: {
 
 export async function buildSlurmScript(cfg: SlurmJobConfig): Promise<string> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("build_slurm_script_cmd", { cfg });
+    }
     return `#!/bin/bash\n#SBATCH --job-name=${cfg.job_name}\n#SBATCH --partition=${cfg.partition}\n#SBATCH --nodes=${cfg.nodes}\n#SBATCH --gres=gpu:${cfg.gpus}\nset -euo pipefail\ncd '${cfg.remote_workdir}'\n`;
   }
   return invoke("build_slurm_script_cmd", { cfg });
@@ -352,7 +544,10 @@ export async function testSshConnection(params: {
   remoteWorkdir: string;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在桌面端测试 SSH");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("test_ssh_connection_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程模式下测试 SSH 连接");
   }
   return invoke("test_ssh_connection_cmd", params);
 }
@@ -370,29 +565,64 @@ export interface JobSnapshot {
   started_at: string;
   finished_at: string | null;
   log_tail: Array<{ sequence: number; stream: "stdout" | "stderr" | "system"; text: string }>;
+  owner_pid?: number | null;
+  child_pid?: number | null;
 }
 
-export async function submitJob(target: ExecutionTarget, workDir: string, specs: CommandSpec[]): Promise<string> {
-  if (!isTauriRuntime()) throw new Error("请在 GROMACS Studio 桌面端执行作业");
-  const wireTarget = target.type === "Local"
-    ? { kind: "local", gmx_path: "gmx" }
-    : target.type === "Wsl2"
-      ? { kind: "wsl2", distro: target.distro, gromacs_root: target.gromacs_root, env_script: target.env_script }
+export async function submitJob(
+  target: ExecutionTarget,
+  workDir: string,
+  specs: CommandSpec[]
+): Promise<string> {
+  const wireTarget =
+    target.type === "Local"
+      ? { kind: "local", gmx_path: "gmx" }
+      : target.type === "Wsl2"
+      ? {
+          kind: "wsl2",
+          distro: target.distro,
+          gromacs_root: target.gromacs_root,
+          env_script: target.env_script,
+        }
       : {
-          kind: "linux_ssh", id: target.host, label: target.host, host: target.host,
-          port: target.port, username: target.username, identity_file: target.identity_file,
-          remote_env_script: target.remote_env_script, remote_workdir: target.remote_workdir,
-          remote_gmx_path: "gmx", scheduler: target.scheduler ?? "direct",
+          kind: "linux_ssh",
+          id: target.host,
+          label: target.host,
+          host: target.host,
+          port: target.port,
+          username: target.username,
+          identity_file: target.identity_file,
+          remote_env_script: target.remote_env_script,
+          remote_workdir: target.remote_workdir,
+          remote_gmx_path: "gmx",
+          scheduler: target.scheduler ?? "direct",
         };
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("submit_job", { target: wireTarget, workDir, specs });
+    }
+    throw new Error("请在 GROMACS Studio 桌面端或 Headless Daemon 下执行作业");
+  }
   return invoke("submit_job", { target: wireTarget, workDir, specs });
 }
 
-export function getJobStatus(id: string): Promise<JobSnapshot> {
+export async function getJobStatus(id: string): Promise<JobSnapshot> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<JobSnapshot>("job_status", { id });
+    }
+    throw new Error("未连接桌面端或守护进程");
+  }
   return invoke("job_status", { id });
 }
 
 export async function listJobs(): Promise<JobSnapshot[]> {
-  if (!isTauriRuntime()) return [];
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<JobSnapshot[]>("list_jobs");
+    }
+    return [];
+  }
   return invoke("list_jobs");
 }
 
@@ -400,7 +630,12 @@ export async function getJobLogsSince(
   id: string,
   afterSequence = 0
 ): Promise<Array<{ sequence: number; stream: "stdout" | "stderr" | "system"; text: string }>> {
-  if (!isTauriRuntime()) return [];
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc("job_logs_since", { id, afterSequence });
+    }
+    return [];
+  }
   return invoke("job_logs_since", { id, afterSequence });
 }
 
@@ -435,16 +670,33 @@ export async function probeEnvironment(): Promise<EnvironmentProbe> {
 }
 
 export async function rollbackBackup(path: string): Promise<boolean> {
-  if (!isTauriRuntime()) return false;
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<boolean>("rollback_backup_cmd", { path });
+    }
+    return false;
+  }
   return invoke("rollback_backup_cmd", { path });
 }
 
 export async function readManifest(workDir: string): Promise<string | null> {
-  if (!isTauriRuntime()) return null;
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string | null>("read_manifest_cmd", { workDir });
+    }
+    return null;
+  }
   return invoke("read_manifest_cmd", { workDir });
 }
 
-export function cancelJob(id: string): Promise<void> {
+export async function cancelJob(id: string): Promise<void> {
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      await invokeDaemonRpc<null>("cancel_job", { id });
+      return;
+    }
+    return;
+  }
   return invoke("cancel_job", { id });
 }
 
@@ -473,6 +725,10 @@ export async function pickFile(params: {
 export async function writeFile(path: string, content: string): Promise<void> {
   if (isTauriRuntime()) {
     await invoke("write_file_cmd", { path, content });
+    return;
+  }
+  if (await isHeadlessDaemonAvailable()) {
+    await invokeDaemonRpc<null>("write_file_cmd", { path, content });
   }
 }
 
@@ -480,11 +736,19 @@ export async function readFile(path: string): Promise<string> {
   if (isTauriRuntime()) {
     return invoke("read_file_cmd", { path });
   }
+  if (await isHeadlessDaemonAvailable()) {
+    return invokeDaemonRpc<string>("read_file_cmd", { path });
+  }
   return "";
 }
 
 export async function getMcpClientConfig(binaryPath?: string): Promise<string> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("get_mcp_client_config_cmd", {
+        binaryPath: binaryPath ?? null,
+      });
+    }
     return JSON.stringify(
       {
         mcpServers: {
@@ -501,6 +765,199 @@ export async function getMcpClientConfig(binaryPath?: string): Promise<string> {
   return invoke("get_mcp_client_config_cmd", { binaryPath: binaryPath ?? null });
 }
 
+// ── Pure-Rust Binary .xtc Streaming & Built-in Demo Box Bridge ─────────────
+
+const GMXF_MAGIC_LE = 0x46584d47;
+const GMXF_HEADER_BYTES = 72;
+
+export async function openXtcSession(params: {
+  xtcPath: string;
+  topologyPath?: string | null;
+  maxSolventAtoms?: number;
+}): Promise<XtcTrajectorySummary> {
+  const payload = {
+    xtcPath: params.xtcPath,
+    topologyPath: params.topologyPath ?? null,
+    maxSolventAtoms: params.maxSolventAtoms ?? 4500,
+  };
+  if (isTauriRuntime()) {
+    return invoke<XtcTrajectorySummary>("open_xtc_session_cmd", payload);
+  }
+  if (await isHeadlessDaemonAvailable()) {
+    return invokeDaemonRpc<XtcTrajectorySummary>("open_xtc_session_cmd", payload);
+  }
+  return {
+    session_id: "browser-preview-xtc",
+    file_name: params.xtcPath.split(/[/\\]/).pop() || "demo_md.xtc",
+    xtc_path: params.xtcPath,
+    total_atoms_in_xtc: 18,
+    streamed_atoms: 18,
+    total_frames: 24,
+    start_time_ps: 0,
+    end_time_ps: 230,
+    median_dt_ps: 10,
+    match_mode: "full_matched",
+    matched_pdb_data: null,
+  };
+}
+
+export async function getXtcFrameBinary(params: {
+  sessionId: string;
+  frameIdx: number;
+  unwrapPbc?: boolean;
+}): Promise<ArrayBuffer> {
+  const unwrap = Boolean(params.unwrapPbc);
+  if (isTauriRuntime()) {
+    const raw = await invoke<ArrayBuffer | Uint8Array | number[]>("get_xtc_frame_bin_cmd", {
+      sessionId: params.sessionId,
+      frameIdx: params.frameIdx,
+      unwrapPbc: unwrap,
+    });
+    if (raw instanceof ArrayBuffer) return raw;
+    if (raw instanceof Uint8Array) {
+      return raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer;
+    }
+    return new Uint8Array(raw).buffer;
+  }
+  if (await isHeadlessDaemonAvailable()) {
+    const qs = new URLSearchParams({
+      session: params.sessionId,
+      frame: String(params.frameIdx),
+      unwrap: unwrap ? "1" : "0",
+    });
+    const res = await fetch(`/api/xtc/frame?${qs.toString()}`, {
+      method: "GET",
+      headers: buildDaemonAuthHeaders(),
+    });
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(txt || `HTTP ${res.status} fetching XTC frame`);
+    }
+    return res.arrayBuffer();
+  }
+
+  // Browser-only synthetic 18-atom GMXF binary frame matching DEMO_DIPEPTIDE_PDB
+  const baseCoords = [
+    [10.2, 11.4, 12.1], [11.658, 11.4, 12.1], [12.209, 12.82, 12.1], [11.44, 13.781, 12.1], [12.136, 10.64, 13.308],
+    [13.52, 12.95, 12.1], [14.18, 14.25, 12.1], [15.69, 14.15, 12.1], [16.25, 13.05, 12.1], [13.75, 15.08, 13.3],
+    [6.5, 8.2, 6.0], [7.25, 8.7, 6.3], [5.8, 8.8, 5.8], [18.5, 17.2, 19.0], [19.2, 17.7, 19.3],
+    [17.9, 17.8, 18.6], [19.2, 7.5, 15.4], [7.1, 18.4, 10.2],
+  ];
+  const n = baseCoords.length;
+  const buf = new ArrayBuffer(GMXF_HEADER_BYTES + n * 12);
+  const dv = new DataView(buf);
+  const phase = params.frameIdx * 0.32;
+  dv.setUint32(0, GMXF_MAGIC_LE, true);
+  dv.setUint32(4, params.frameIdx, true);
+  dv.setUint32(8, params.frameIdx * 5000, true);
+  dv.setFloat32(12, params.frameIdx * 10.0, true);
+  dv.setUint32(16, n, true);
+  dv.setUint32(20, unwrap ? 1 : 0, true);
+  dv.setFloat32(24, 5.8, true);
+  dv.setFloat32(28, 19.3, true);
+  const box9 = [25.6, 0, 0, 0, 25.6, 0, 0, 0, 25.6];
+  for (let i = 0; i < 9; i++) dv.setFloat32(32 + i * 4, box9[i], true);
+  dv.setUint32(68, 0, true);
+  const out = new Float32Array(buf, GMXF_HEADER_BYTES, n * 3);
+  for (let i = 0; i < n; i++) {
+    const wob = 0.45 * Math.sin(phase + i * 0.5);
+    out[i * 3] = baseCoords[i][0] + wob;
+    out[i * 3 + 1] = baseCoords[i][1] - wob * 0.7;
+    out[i * 3 + 2] = baseCoords[i][2] + 0.3 * Math.cos(phase + i * 0.3);
+  }
+  return buf;
+}
+
+export function parseGmxfPacket(buf: ArrayBuffer): ParsedGmxfFrame {
+  if (buf.byteLength < GMXF_HEADER_BYTES) {
+    throw new Error(`GMXF binary frame truncated (${buf.byteLength} < 72 bytes)`);
+  }
+  const dv = new DataView(buf);
+  const magic = dv.getUint32(0, true);
+  if (magic !== GMXF_MAGIC_LE) {
+    throw new Error(`Invalid GMXF frame magic: 0x${magic.toString(16)}`);
+  }
+  const frameIdx = dv.getUint32(4, true);
+  const step = dv.getUint32(8, true);
+  const timePs = dv.getFloat32(12, true);
+  const atomCount = dv.getUint32(16, true);
+  const flags = dv.getUint32(20, true);
+  const zMinAngstrom = dv.getFloat32(24, true);
+  const zMaxAngstrom = dv.getFloat32(28, true);
+  const expectedBytes = GMXF_HEADER_BYTES + atomCount * 12;
+  if (buf.byteLength < expectedBytes) {
+    throw new Error(`GMXF payload size mismatch (${buf.byteLength} < ${expectedBytes})`);
+  }
+  const box9Angstrom = new Float32Array(buf, 32, 9);
+  const coordsAngstrom = new Float32Array(buf, GMXF_HEADER_BYTES, atomCount * 3);
+  return {
+    frameIdx,
+    step,
+    timePs,
+    atomCount,
+    flags,
+    zMinAngstrom,
+    zMaxAngstrom,
+    box9Angstrom,
+    coordsAngstrom,
+  };
+}
+
+export async function closeXtcSession(sessionId: string): Promise<boolean> {
+  if (!sessionId || sessionId === "browser-preview-xtc") return true;
+  if (isTauriRuntime()) {
+    return invoke<boolean>("close_xtc_session_cmd", { sessionId });
+  }
+  if (await isHeadlessDaemonAvailable()) {
+    return invokeDaemonRpc<boolean>("close_xtc_session_cmd", { sessionId });
+  }
+  return true;
+}
+
+export async function seedDemoWorkspace(baseDir: string): Promise<DemoWorkspaceSummary> {
+  if (isTauriRuntime()) {
+    return invoke<DemoWorkspaceSummary>("seed_demo_workspace_cmd", { baseDir });
+  }
+  if (await isHeadlessDaemonAvailable()) {
+    return invokeDaemonRpc<DemoWorkspaceSummary>("seed_demo_workspace_cmd", { baseDir });
+  }
+  return {
+    demo_dir: `${baseDir.replace(/[/\\]+$/, "")}/demo_box`,
+    structure_gro: "demo_md.gro",
+    trajectory_xtc: "demo_md.xtc",
+    topology_top: "topol.top",
+    files_created: [
+      "demo_md.gro",
+      "demo_md.xtc",
+      "topol.top",
+      "chcl3.itp",
+      "em.mdp",
+      "nvt.mdp",
+      "npt.mdp",
+      "md.mdp",
+      "potential.xvg",
+      "rmsd.xvg",
+      "md.log",
+      "FINAL_RESULTS_MMPBSA.dat",
+    ],
+  };
+}
+
+export async function integrateItpIntoTop(params: {
+  topPath: string;
+  itpRelPath: string;
+  molName: string;
+  molCount: number;
+}): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>("integrate_itp_into_top_cmd", params);
+  }
+  if (await isHeadlessDaemonAvailable()) {
+    return invokeDaemonRpc<string>("integrate_itp_into_top_cmd", params);
+  }
+  return `#include "${params.itpRelPath}"\n\n[ molecules ]\n${params.molName}   ${params.molCount}\n`;
+}
+
 // ── Phase A: Live MD Telemetry & Resume Command ──────────────────────────
 export async function readMdTelemetry(
   logPath: string,
@@ -508,7 +965,13 @@ export async function readMdTelemetry(
   targetTempK: number | null
 ): Promise<MdTelemetrySnapshot> {
   if (!isTauriRuntime()) {
-    // Clearly labeled synthetic browser-preview sample data (never presented as real MD)
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<MdTelemetrySnapshot>("read_md_telemetry_cmd", {
+        logPath,
+        byteOffset,
+        targetTempK,
+      });
+    }
     const series = Array.from({ length: 24 }, (_, idx) => {
       const step = idx * 500;
       const t = 297 + Math.sin(idx * 0.55) * 3.8;
@@ -557,7 +1020,7 @@ export async function readMdTelemetry(
           code: "BROWSER_PREVIEW",
           severity: "INFO",
           message: "当前展示为浏览器预览示例遥测数据，非真实动力学计算结果。",
-          recommendation: "请在 Tauri 桌面端加载真实 md.log 或连接远程 SSH 节点。",
+          recommendation: "请在 Tauri 桌面端或无头守护进程下加载真实 md.log。",
         },
       ],
     };
@@ -567,6 +1030,9 @@ export async function readMdTelemetry(
 
 export async function buildResumeMdrun(deffnm: string, gmxPath = "gmx"): Promise<CommandSpec> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<CommandSpec>("build_resume_mdrun_cmd", { deffnm, gmxPath });
+    }
     const clean = deffnm.trim() || "md";
     return {
       program: gmxPath || "gmx",
@@ -583,6 +1049,9 @@ const BROWSER_PROFILES_KEY = "gmx_studio_ssh_profiles_v1";
 
 export async function loadSshProfiles(): Promise<SshProfile[]> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<SshProfile[]>("load_ssh_profiles_cmd");
+    }
     try {
       const raw = localStorage.getItem(BROWSER_PROFILES_KEY);
       return raw ? (JSON.parse(raw) as SshProfile[]) : [];
@@ -595,6 +1064,10 @@ export async function loadSshProfiles(): Promise<SshProfile[]> {
 
 export async function saveSshProfiles(profiles: SshProfile[]): Promise<void> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      await invokeDaemonRpc<null>("save_ssh_profiles_cmd", { profiles });
+      return;
+    }
     localStorage.setItem(BROWSER_PROFILES_KEY, JSON.stringify(profiles));
     return;
   }
@@ -609,7 +1082,10 @@ export async function probeRemoteCluster(params: {
   remoteEnvScript: string | null;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端探测远端 HPC 集群。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("probe_remote_cluster_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程下探测远端 HPC 集群。");
   }
   return invoke("probe_remote_cluster_cmd", params);
 }
@@ -622,7 +1098,10 @@ export async function listRemoteDir(params: {
   remoteDir: string;
 }): Promise<string[]> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端读取远端目录。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string[]>("list_remote_dir_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程下读取远端目录。");
   }
   return invoke("list_remote_dir_cmd", params);
 }
@@ -636,10 +1115,7 @@ export async function tailRemoteLog(params: {
   maxBytes?: number;
   targetTempK?: number | null;
 }): Promise<MdTelemetrySnapshot> {
-  if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端拉取远端 md.log 遥测。");
-  }
-  return invoke("tail_remote_log_cmd", {
+  const payload = {
     host: params.host,
     port: params.port,
     username: params.username,
@@ -647,7 +1123,14 @@ export async function tailRemoteLog(params: {
     remoteLogPath: params.remoteLogPath,
     maxBytes: params.maxBytes ?? 262144,
     targetTempK: params.targetTempK ?? null,
-  });
+  };
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<MdTelemetrySnapshot>("tail_remote_log_cmd", payload);
+    }
+    throw new Error("请在桌面端或无头守护进程下拉取远端 md.log 遥测。");
+  }
+  return invoke("tail_remote_log_cmd", payload);
 }
 
 export async function pullRemoteArtifact(params: {
@@ -660,7 +1143,10 @@ export async function pullRemoteArtifact(params: {
   localFilename: string;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端通过 scp 安全拉取远端产物。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("pull_remote_artifact_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程下通过 scp 安全拉取远端产物。");
   }
   return invoke("pull_remote_artifact_cmd", params);
 }
@@ -675,7 +1161,10 @@ export async function schedulerSubmit(params: {
   scriptFilename: string;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端提交 HPC 队列作业。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("scheduler_submit_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程下提交 HPC 队列作业。");
   }
   return invoke("scheduler_submit_cmd", params);
 }
@@ -689,7 +1178,10 @@ export async function schedulerStatus(params: {
   jobId: string;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端查询 HPC 队列状态。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("scheduler_status_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程下查询 HPC 队列状态。");
   }
   return invoke("scheduler_status_cmd", params);
 }
@@ -703,7 +1195,10 @@ export async function schedulerCancel(params: {
   jobId: string;
 }): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端调用 scancel / qdel。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("scheduler_cancel_cmd", params);
+    }
+    throw new Error("请在桌面端或无头守护进程下调用 scancel / qdel。");
   }
   return invoke("scheduler_cancel_cmd", params);
 }
@@ -711,6 +1206,9 @@ export async function schedulerCancel(params: {
 // ── Phase C: AI Agent & Diagnostic Bridge ────────────────────────────────
 export async function detectAiCliBridges(): Promise<AiCliBridgeInfo[]> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<AiCliBridgeInfo[]>("detect_ai_cli_bridges_cmd");
+    }
     return [
       {
         id: "codex",
@@ -750,7 +1248,14 @@ export async function runAiCliBridge(
   timeoutSecs = 120
 ): Promise<string> {
   if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端调用本机 AI CLI 桥接（浏览器预览模式请使用 Prompt 接力）。");
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("run_ai_cli_bridge_cmd", {
+        provider,
+        prompt,
+        timeoutSecs,
+      });
+    }
+    throw new Error("请在桌面端或无头守护进程下调用本机 AI CLI 桥接。");
   }
   return invoke("run_ai_cli_bridge_cmd", { provider, prompt, timeoutSecs });
 }
@@ -764,6 +1269,9 @@ export async function buildDiagnosticPrompt(params: {
   userQuestion: string | null;
 }): Promise<string> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("build_diagnostic_prompt_cmd", params);
+    }
     const header =
       params.taskKind === "lincs_nan"
         ? "请重点排查 LINCS / NaN / Inf 数值崩溃原因并给出可审查修复建议。"
@@ -794,10 +1302,13 @@ export async function buildDiagnosticPrompt(params: {
 
 export async function validateAiEndpoint(endpointUrl: string): Promise<string> {
   if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("validate_ai_endpoint_cmd", { endpointUrl });
+    }
     if (!endpointUrl.trim().startsWith("https://")) {
       throw new Error("安全拦截：OpenAI 兼容端点必须使用 https:// 协议。");
     }
-    return "浏览器预览模式仅做协议格式检查；真实 DNS/SSRF 阻断校验将在桌面端执行。";
+    return "浏览器预览模式仅做协议格式检查；真实 DNS/SSRF 阻断校验将在桌面端或守护进程执行。";
   }
   return invoke("validate_ai_endpoint_cmd", { endpointUrl });
 }
@@ -809,16 +1320,20 @@ export async function runOpenAiCompatibleChat(params: {
   prompt: string;
   timeoutSecs?: number;
 }): Promise<string> {
-  if (!isTauriRuntime()) {
-    throw new Error("请在 Tauri 桌面端调用可选 HTTPS API 端点（密钥不落盘、不下发浏览器）。");
-  }
-  return invoke("run_openai_compatible_chat_cmd", {
+  const payload = {
     endpointUrl: params.endpointUrl,
     apiKey: params.apiKey,
     model: params.model,
     prompt: params.prompt,
     timeoutSecs: params.timeoutSecs ?? 90,
-  });
+  };
+  if (!isTauriRuntime()) {
+    if (await isHeadlessDaemonAvailable()) {
+      return invokeDaemonRpc<string>("run_openai_compatible_chat_cmd", payload);
+    }
+    throw new Error("请在桌面端或无头守护进程下调用可选 HTTPS API 端点。");
+  }
+  return invoke("run_openai_compatible_chat_cmd", payload);
 }
 
 // ── Phase D: Dual-Engine Ecosystem & GPU Hardware AutoTuner Bridge ─────────
@@ -826,7 +1341,9 @@ export async function runOpenAiCompatibleChat(params: {
 export async function probeHostHardware(gmxBin?: string): Promise<HostHardwareAudit> {
   if (!isTauriRuntime()) {
     if (await isHeadlessDaemonAvailable()) {
-      return invokeDaemonRpc<HostHardwareAudit>("probe_host_hardware_cmd", { gmxBin: gmxBin ?? null });
+      return invokeDaemonRpc<HostHardwareAudit>("probe_host_hardware_cmd", {
+        gmxBin: gmxBin ?? null,
+      });
     }
     const threads = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 16 : 16;
     return {
@@ -861,7 +1378,11 @@ export async function lintAndTuneMdp(
 ): Promise<MdpAuditReport> {
   if (!isTauriRuntime()) {
     if (await isHeadlessDaemonAvailable()) {
-      return invokeDaemonRpc<MdpAuditReport>("lint_and_tune_mdp_cmd", { mdpText, cpuThreads, hasGpu });
+      return invokeDaemonRpc<MdpAuditReport>("lint_and_tune_mdp_cmd", {
+        mdpText,
+        cpuThreads,
+        hasGpu,
+      });
     }
     const hasSmallTauP = /tau[-_]p\s*=\s*0\.[0-9]+/i.test(mdpText);
     const findings: MdpAuditReport["findings"] = hasSmallTauP
@@ -1175,7 +1696,10 @@ export async function buildDualEngineMdCommands(
 ): Promise<CommandSpec[]> {
   if (!isTauriRuntime()) {
     if (await isHeadlessDaemonAvailable()) {
-      return invokeDaemonRpc<CommandSpec[]>("build_dual_engine_md_cmd", { req, workDir: workDir ?? null });
+      return invokeDaemonRpc<CommandSpec[]>("build_dual_engine_md_cmd", {
+        req,
+        workDir: workDir ?? null,
+      });
     }
     if (req.engine === "dynamol") {
       const args = ["run", "--gro", req.gro, "--top", req.top, "--mdp", req.mdp, "--device", req.device, "--fast"];
@@ -1245,7 +1769,11 @@ export async function buildCloudMuseScript(params: {
     if (await isHeadlessDaemonAvailable()) {
       return invokeDaemonRpc<string>("build_cloud_muse_script_cmd", params);
     }
-    return `#!/usr/bin/env bash\n# Cloud-Ops-Muse (${params.gpuTier})\nset -euo pipefail\n` + params.commands.map((c) => `${c.program} ${c.args.join(" ")}`).join("\n") + "\n";
+    return (
+      `#!/usr/bin/env bash\n# Cloud-Ops-Muse (${params.gpuTier})\nset -euo pipefail\n` +
+      params.commands.map((c) => `${c.program} ${c.args.join(" ")}`).join("\n") +
+      "\n"
+    );
   }
   return invoke("build_cloud_muse_script_cmd", params);
 }
@@ -1256,7 +1784,10 @@ export async function exportMolnovaScene(
 ): Promise<{ scene_path: string; scene: MolnovaSceneV1 }> {
   if (!isTauriRuntime()) {
     if (await isHeadlessDaemonAvailable()) {
-      return invokeDaemonRpc<{ scene_path: string; scene: MolnovaSceneV1 }>("export_molnova_scene_cmd", { workDir, req });
+      return invokeDaemonRpc<{ scene_path: string; scene: MolnovaSceneV1 }>(
+        "export_molnova_scene_cmd",
+        { workDir, req }
+      );
     }
     return {
       scene_path: `${workDir}/outputs/molnova_scene.json`,

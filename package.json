@@ -7,7 +7,8 @@
   "bin": {
     "gromacs-studio": "bin/gmx-mcp.js",
     "gmx-mcp": "bin/gmx-mcp.js",
-    "gmx-studio-daemon": "bin/gmx-studio-daemon.js"
+    "gmx-studio-daemon": "bin/gmx-studio-daemon.js",
+    "gmx-studio-sa-delete": "bin/gmx-studio-sa-delete.js"
   },
   "files": [
     "bin/",

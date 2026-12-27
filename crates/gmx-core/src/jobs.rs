@@ -1,12 +1,13 @@
 use crate::runner::CommandSpec;
 use crate::targets::{build_ssh_command, build_wsl_command, ExecutionTarget};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::UNIX_EPOCH;
 
 fn lock_unpoisoned<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -89,6 +90,10 @@ pub struct JobSnapshot {
     pub log_tail: VecDeque<JobLog>,
     pub report_path: Option<PathBuf>,
     pub report_error: Option<String>,
+    #[serde(default)]
+    pub owner_pid: Option<u32>,
+    #[serde(default)]
+    pub child_pid: Option<u32>,
 }
 
 #[derive(Debug)]
@@ -139,6 +144,13 @@ impl Jobs {
         Ok(jobs)
     }
 
+    /// Create a `Jobs` manager backed by the shared local disk state directory so Tauri Desktop,
+    /// Headless Daemon, and `gmx-mcp` stdio servers observe and control the exact same job ledger.
+    pub fn with_shared_default(report_dir: Option<PathBuf>) -> Self {
+        let shared_state = crate::workspace::app_state_base_dir().map(|b| b.join("jobs_state"));
+        Self::with_dirs(report_dir, shared_state).unwrap_or_default()
+    }
+
     pub fn submit(
         &self,
         target: ExecutionTarget,
@@ -181,6 +193,28 @@ impl Jobs {
         }) {
             return Err("A job is already active in this session".into());
         }
+        if let Some(ref sdir) = self.state_dir {
+            let req_key = normalize_workdir_key(kind, &directory);
+            if let Ok(entries) = std::fs::read_dir(sdir) {
+                for entry in entries.flatten() {
+                    if entry.path().is_dir() {
+                        if let Some(jid) = entry.file_name().to_str() {
+                            if let Some(snap) = load_snapshot_from_disk(sdir, jid) {
+                                if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling)
+                                    && normalize_workdir_key(&snap.target, &snap.work_dir)
+                                        == req_key
+                                {
+                                    return Err(format!(
+                                        "安全互斥拦截：同一工作目录正在被另一活动作业 ({jid}) 占用，请等待其完成或先停止后再提交。"
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            prune_completed_disk_jobs(sdir, 64);
+        }
         while registry.len() >= 32 {
             registry.pop_first();
         }
@@ -207,6 +241,8 @@ impl Jobs {
                 log_tail: VecDeque::new(),
                 report_path: None,
                 report_error: None,
+                owner_pid: Some(std::process::id()),
+                child_pid: None,
             },
             cancel: Some(sender),
             sequence: 0,
@@ -295,12 +331,48 @@ impl Jobs {
     }
 
     pub fn cancel(&self, id: &str) -> Result<(), String> {
-        let handle = self.find(id)?;
-        let mut job = lock_unpoisoned(&handle);
-        let sender = job.cancel.take().ok_or("Job is no longer cancellable")?;
-        sender.send(()).map_err(|_| "Job has already exited")?;
-        job.snapshot.status = JobStatus::Cancelling;
-        Ok(())
+        if !is_safe_job_id(id) {
+            return Err("Invalid job ID".into());
+        }
+        if let Ok(handle) = self.find(id) {
+            let mut job = lock_unpoisoned(&handle);
+            if let Some(ref dir) = job.state_dir {
+                let _ = std::fs::write(dir.join(id).join("cancel.flag"), b"1");
+            }
+            let sender = job.cancel.take().ok_or("Job is no longer cancellable")?;
+            sender.send(()).map_err(|_| "Job has already exited")?;
+            job.snapshot.status = JobStatus::Cancelling;
+            if let Some(ref dir) = job.state_dir {
+                persist_snapshot(dir, &job.snapshot);
+            }
+            return Ok(());
+        }
+        // Cross-process cancellation via shared state_dir
+        if let Some(ref dir) = self.state_dir {
+            if let Some(mut snap) = load_snapshot_from_disk(dir, id) {
+                if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling) {
+                    let _ = std::fs::write(dir.join(id).join("cancel.flag"), b"1");
+                    if let Some(cpid) = snap.child_pid {
+                        let snap_path = dir.join(id).join("snapshot.json");
+                        let max_created_ms = std::fs::metadata(&snap_path)
+                            .ok()
+                            .and_then(|m| m.modified().ok())
+                            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                            .map(|d| (d.as_millis() as i64).saturating_add(5_000));
+                        if is_os_pid_alive_not_after(cpid, max_created_ms) {
+                            kill_os_process_tree(cpid);
+                        }
+                    }
+                    snap.status = JobStatus::Cancelled;
+                    snap.finished_at = Some(Utc::now().to_rfc3339());
+                    snap.error = Some("Cancelled across shared GROMACS-Studio session.".into());
+                    persist_snapshot(dir, &snap);
+                    return Ok(());
+                }
+                return Err("Job has already finished".into());
+            }
+        }
+        Err("Unknown job ID".into())
     }
 
     fn find(&self, id: &str) -> Result<Arc<Mutex<Job>>, String> {
@@ -371,7 +443,14 @@ async fn run(
     };
     let mut result = (JobStatus::Succeeded, Some(0), None);
     for (index, spec) in commands.into_iter().enumerate() {
-        if cancel.try_recv().is_ok() {
+        let disk_cancelled = {
+            let g = lock_unpoisoned(&job);
+            g.state_dir
+                .as_ref()
+                .map(|d| d.join(&g.snapshot.id).join("cancel.flag").is_file())
+                .unwrap_or(false)
+        };
+        if cancel.try_recv().is_ok() || disk_cancelled {
             let note = if kind == "local" {
                 None
             } else {
@@ -403,13 +482,21 @@ async fn run(
         if let Some(dir) = &local_dir {
             command.current_dir(dir);
         }
+        let mut custom_path_val: Option<&str> = None;
         for (k, v) in &spec.env {
             if !k.is_empty()
                 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 && !v.contains('\0')
             {
-                command.env(k, v);
+                if k.eq_ignore_ascii_case("PATH") {
+                    custom_path_val = Some(v.as_str());
+                } else {
+                    command.env(k, v);
+                }
             }
+        }
+        if let Some(aug_path) = build_augmented_child_path(custom_path_val) {
+            command.env("PATH", aug_path);
         }
         #[cfg(windows)]
         command.creation_flags(0x08000000);
@@ -424,6 +511,13 @@ async fn run(
                 break;
             }
         };
+        {
+            let mut state = lock_unpoisoned(&job);
+            state.snapshot.child_pid = child.id();
+            if let Some(ref dir) = state.state_dir {
+                persist_snapshot(dir, &state.snapshot);
+            }
+        }
         if let (Some(mut stdin), Some(input)) = (child.stdin.take(), spec.stdin) {
             tokio::spawn(async move {
                 let _ = stdin.write_all(input.as_bytes()).await;
@@ -456,7 +550,20 @@ async fn run(
                     JobStatus::ConnectionLost, status.code(),
                     Some("SSH exited with code 255. Verify the job on the remote host.".into()),
                 ),
-                Ok(status) => (JobStatus::Failed, status.code(), Some(format!("{}: {status}", spec.description))),
+                Ok(status) => {
+                    let flagged = {
+                        let g = lock_unpoisoned(&job);
+                        g.state_dir
+                            .as_ref()
+                            .map(|d| d.join(&g.snapshot.id).join("cancel.flag").is_file())
+                            .unwrap_or(false)
+                    };
+                    if flagged {
+                        (JobStatus::Cancelled, None, None)
+                    } else {
+                        (JobStatus::Failed, status.code(), Some(format!("{}: {status}", spec.description)))
+                    }
+                }
                 Err(e) => (JobStatus::Failed, None, Some(e.to_string())),
             },
         };
@@ -576,7 +683,10 @@ fn persist_snapshot(state_dir: &Path, snapshot: &JobSnapshot) {
     let job_dir = state_dir.join(&snapshot.id);
     if std::fs::create_dir_all(&job_dir).is_ok() {
         if let Ok(json) = serde_json::to_string_pretty(snapshot) {
-            let _ = std::fs::write(job_dir.join("snapshot.json"), json);
+            let tmp = job_dir.join(format!("snapshot.json.tmp-{}", std::process::id()));
+            if std::fs::write(&tmp, json).is_ok() {
+                let _ = std::fs::rename(&tmp, job_dir.join("snapshot.json"));
+            }
         }
     }
 }
@@ -596,20 +706,210 @@ fn append_log_line(state_dir: &Path, id: &str, entry: &JobLog) {
     }
 }
 
+fn normalize_workdir_key(target_kind: &str, dir: &str) -> String {
+    if target_kind == "local" {
+        let p = std::fs::canonicalize(dir)
+            .or_else(|_| std::path::absolute(dir))
+            .unwrap_or_else(|_| PathBuf::from(dir));
+        let s = p.display().to_string();
+        #[cfg(windows)]
+        {
+            return format!("local:{}", s.to_ascii_lowercase());
+        }
+        #[cfg(not(windows))]
+        {
+            return format!("local:{s}");
+        }
+    }
+    format!("{target_kind}:{}", dir.trim())
+}
+
+fn prune_completed_disk_jobs(state_dir: &Path, keep_max: usize) {
+    let Ok(entries) = std::fs::read_dir(state_dir) else {
+        return;
+    };
+    let mut completed: Vec<(String, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let Some(id) = entry.file_name().to_str().map(ToString::to_string) else {
+            continue;
+        };
+        if let Some(snap) = load_snapshot_from_disk(state_dir, &id) {
+            if !matches!(snap.status, JobStatus::Running | JobStatus::Cancelling) {
+                completed.push((id, p));
+            }
+        }
+    }
+    if completed.len() <= keep_max {
+        return;
+    }
+    completed.sort_by(|a, b| a.0.cmp(&b.0));
+    let remove_count = completed.len() - keep_max;
+    for (_, old_dir) in completed.into_iter().take(remove_count) {
+        let _ = std::fs::remove_dir_all(old_dir);
+    }
+}
+
+fn build_augmented_child_path(custom_path: Option<&str>) -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            if parent.is_dir() {
+                dirs.push(parent.to_path_buf());
+            }
+        }
+    }
+    if let Some(app_bin) = crate::workspace::app_state_base_dir().map(|b| b.join("bin")) {
+        if app_bin.is_dir() {
+            dirs.push(app_bin);
+        }
+    }
+    let base_os = custom_path
+        .map(std::ffi::OsString::from)
+        .or_else(|| std::env::var_os("PATH"));
+    if let Some(existing) = base_os {
+        for p in std::env::split_paths(&existing) {
+            if !dirs.iter().any(|d| d == &p) {
+                dirs.push(p);
+            }
+        }
+    }
+    if dirs.is_empty() {
+        None
+    } else {
+        std::env::join_paths(dirs).ok()
+    }
+}
+
+#[cfg(windows)]
+fn is_os_pid_alive_not_after(pid: u32, max_created_unix_ms: Option<i64>) -> bool {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    const WIN32_EPOCH_OFFSET_100NS: i128 = 116_444_736_000_000_000;
+
+    #[repr(C)]
+    #[derive(Default, Copy, Clone)]
+    struct WinFileTime {
+        low_date_time: u32,
+        high_date_time: u32,
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(
+            desired_access: u32,
+            inherit_handle: i32,
+            process_id: u32,
+        ) -> *mut core::ffi::c_void;
+        fn GetExitCodeProcess(process: *mut core::ffi::c_void, exit_code: *mut u32) -> i32;
+        fn GetProcessTimes(
+            process: *mut core::ffi::c_void,
+            creation_time: *mut WinFileTime,
+            exit_time: *mut WinFileTime,
+            kernel_time: *mut WinFileTime,
+            user_time: *mut WinFileTime,
+        ) -> i32;
+        fn CloseHandle(object: *mut core::ffi::c_void) -> i32;
+    }
+
+    if pid == 0 {
+        return false;
+    }
+    // SAFETY: Win32 handle query with immediate CloseHandle on non-null handle.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut code);
+        let mut c_ft = WinFileTime::default();
+        let mut e_ft = WinFileTime::default();
+        let mut k_ft = WinFileTime::default();
+        let mut u_ft = WinFileTime::default();
+        let ft_ok = GetProcessTimes(handle, &mut c_ft, &mut e_ft, &mut k_ft, &mut u_ft);
+        let _ = CloseHandle(handle);
+
+        if ok == 0 || code != STILL_ACTIVE {
+            return false;
+        }
+        if let Some(limit_ms) = max_created_unix_ms {
+            if ft_ok != 0 {
+                let ticks = ((c_ft.high_date_time as u64) << 32) | (c_ft.low_date_time as u64);
+                let created_ms = ((ticks as i128 - WIN32_EPOCH_OFFSET_100NS) / 10_000) as i64;
+                if created_ms > limit_ms {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+#[cfg(not(windows))]
+fn is_os_pid_alive_not_after(pid: u32, _max_created_unix_ms: Option<i64>) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    if Path::new(&format!("/proc/{pid}")).exists() {
+        return true;
+    }
+    std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn kill_os_process_tree(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(0x0800_0000)
+        .status();
+}
+
+#[cfg(not(windows))]
+fn kill_os_process_tree(pid: u32) {
+    let _ = std::process::Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
 fn load_snapshot_from_disk(state_dir: &Path, id: &str) -> Option<JobSnapshot> {
     let path = state_dir.join(id).join("snapshot.json");
     let content = std::fs::read_to_string(path).ok()?;
     let mut snap: JobSnapshot = serde_json::from_str(&content).ok()?;
-    // Reconcile orphaned running/cancelling jobs from a previous process
     if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling)
         && snap.finished_at.is_none()
     {
-        snap.status = JobStatus::ConnectionLost;
-        snap.finished_at = Some(Utc::now().to_rfc3339());
-        if snap.error.is_none() {
-            snap.error = Some(
-                "Process exited or restarted before job completion; reconciled from disk.".into(),
-            );
+        let max_owner_created_ms = DateTime::parse_from_rfc3339(&snap.started_at)
+            .ok()
+            .map(|dt| dt.timestamp_millis().saturating_add(5_000));
+        let owner_alive = snap
+            .owner_pid
+            .map(|pid| is_os_pid_alive_not_after(pid, max_owner_created_ms))
+            .unwrap_or(false);
+        if !owner_alive {
+            snap.status = JobStatus::ConnectionLost;
+            snap.finished_at = Some(Utc::now().to_rfc3339());
+            if snap.error.is_none() {
+                snap.error = Some(
+                    "Process exited or restarted before job completion; reconciled from disk."
+                        .into(),
+                );
+            }
+            persist_snapshot(state_dir, &snap);
         }
     }
     Some(snap)
@@ -643,10 +943,11 @@ fn push_log(job: &Mutex<Job>, stream: &'static str, text: String) {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[tokio::test]
     async fn cancellation_stops_pipeline_and_preserves_live_output() {
         let jobs = Jobs::default();
@@ -742,12 +1043,106 @@ mod tests {
             log_tail: VecDeque::new(),
             report_path: None,
             report_error: None,
+            owner_pid: Some(999_999_999),
+            child_pid: None,
         };
         persist_snapshot(&dir, &snap);
         let loaded = jobs.status("orphan-1").unwrap();
         assert_eq!(loaded.status, JobStatus::ConnectionLost);
         assert!(loaded.finished_at.is_some());
-        assert_eq!(jobs.list().len(), 1);
+
+        let live_snap = JobSnapshot {
+            id: "live-cross-proc-1".into(),
+            status: JobStatus::Running,
+            target: "local".into(),
+            work_dir: ".".into(),
+            started_at: Utc::now().to_rfc3339(),
+            finished_at: None,
+            stage: 1,
+            steps: vec!["mdrun".into()],
+            exit_code: None,
+            error: None,
+            latest_step: Some(25),
+            convergence: None,
+            log_tail: VecDeque::new(),
+            report_path: None,
+            report_error: None,
+            owner_pid: Some(std::process::id()),
+            child_pid: None,
+        };
+        persist_snapshot(&dir, &live_snap);
+        let live_loaded = jobs.status("live-cross-proc-1").unwrap();
+        assert_eq!(live_loaded.status, JobStatus::Running);
+        assert!(live_loaded.finished_at.is_none());
+        assert_eq!(jobs.list().len(), 2);
+
+        // Cross-process same-workdir guard blocks concurrent job on same directory
+        let work_dir = std::env::temp_dir().join(format!("gmx_jobs_wd_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&work_dir);
+        let active_wd_snap = JobSnapshot {
+            id: "live-same-wd-1".into(),
+            status: JobStatus::Running,
+            target: "local".into(),
+            work_dir: work_dir.display().to_string(),
+            started_at: Utc::now().to_rfc3339(),
+            finished_at: None,
+            stage: 1,
+            steps: vec!["mdrun".into()],
+            exit_code: None,
+            error: None,
+            latest_step: None,
+            convergence: None,
+            log_tail: VecDeque::new(),
+            report_path: None,
+            report_error: None,
+            owner_pid: Some(std::process::id()),
+            child_pid: None,
+        };
+        persist_snapshot(&dir, &active_wd_snap);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let dup_err = rt.block_on(async {
+            jobs.submit(
+                ExecutionTarget::Local {
+                    gmx_path: "gmx".into(),
+                },
+                work_dir.display().to_string(),
+                vec![CommandSpec::new("gmx", vec!["--version".into()], "ver")],
+            )
+        });
+        assert!(dup_err.is_err());
+
+        // Windows PID-reuse guard: if job.started_at predates the current OS process creation time,
+        // it must be recognized as a recycled PID and reconciled to ConnectionLost.
+        #[cfg(windows)]
+        {
+            let recycled_snap = JobSnapshot {
+                id: "recycled-pid-1".into(),
+                status: JobStatus::Running,
+                target: "local".into(),
+                work_dir: ".".into(),
+                started_at: "2020-01-01T00:00:00Z".into(),
+                finished_at: None,
+                stage: 1,
+                steps: vec!["mdrun".into()],
+                exit_code: None,
+                error: None,
+                latest_step: None,
+                convergence: None,
+                log_tail: VecDeque::new(),
+                report_path: None,
+                report_error: None,
+                owner_pid: Some(std::process::id()),
+                child_pid: None,
+            };
+            persist_snapshot(&dir, &recycled_snap);
+            let rec_loaded = jobs.status("recycled-pid-1").unwrap();
+            assert_eq!(rec_loaded.status, JobStatus::ConnectionLost);
+        }
+
+        let _ = std::fs::remove_dir_all(&work_dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

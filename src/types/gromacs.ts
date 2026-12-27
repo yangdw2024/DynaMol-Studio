@@ -167,6 +167,12 @@ export interface WorkspaceOverview {
   last_completed_sa_loop: number | null;
 }
 
+export type MmpbsaFfPreset =
+  | "gromacs_tpr_native"
+  | "amber_ff14sb_gaff2"
+  | "charmm36"
+  | "legacy_ff99sb";
+
 export interface MmpbsaConfig {
   startframe: number;
   endframe: number;
@@ -178,6 +184,60 @@ export interface MmpbsaConfig {
   istrng: number;
   enable_decomp: boolean;
   enable_ie: boolean;
+  ff_preset?: MmpbsaFfPreset;
+  temperature?: number;
+  sys_name?: string | null;
+}
+
+export interface MmpbsaEnergyTerm {
+  component: string;
+  average: number;
+  sd_prop: number | null;
+  sd: number;
+  sem: number;
+}
+
+export interface MmpbsaResultSummary {
+  source_path: string;
+  terms: MmpbsaEnergyTerm[];
+  delta_g_gas: number | null;
+  delta_g_solv: number | null;
+  delta_total: number | null;
+  delta_total_sem: number | null;
+}
+
+export interface XtcTrajectorySummary {
+  session_id: string;
+  file_name: string;
+  xtc_path: string;
+  total_atoms_in_xtc: number;
+  streamed_atoms: number;
+  total_frames: number;
+  start_time_ps: number;
+  end_time_ps: number;
+  median_dt_ps: number;
+  match_mode: "full_matched" | "dry_solute_matched" | "raw_xtc" | string;
+  matched_pdb_data: string | null;
+}
+
+export interface ParsedGmxfFrame {
+  frameIdx: number;
+  step: number;
+  timePs: number;
+  atomCount: number;
+  flags: number;
+  zMinAngstrom: number;
+  zMaxAngstrom: number;
+  box9Angstrom: Float32Array;
+  coordsAngstrom: Float32Array;
+}
+
+export interface DemoWorkspaceSummary {
+  demo_dir: string;
+  structure_gro: string;
+  trajectory_xtc: string;
+  topology_top: string;
+  files_created: string[];
 }
 
 export interface SlurmJobConfig {

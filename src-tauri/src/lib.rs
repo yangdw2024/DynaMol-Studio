@@ -1,4 +1,4 @@
-use std::path::{Component, Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 
 use gmx_core::{
@@ -20,11 +20,17 @@ use gmx_core::{
         inspect_dynamol_run_bundle, DualEngineRunRequest, DynamolRunBundle, MdEngineKind,
         MolnovaSceneRequest, MolnovaSceneV1, RunBundleExportRequest, RunBundleSummary,
     },
-    mdp::{build_annealing_mdp, build_plumed_abf, build_plumed_metad, build_simple_mdp_with_opts},
-    mmpbsa::{build_mmpbsa_in, MmpbsaConfig},
+    mdp::{
+        build_annealing_mdp_with_groups, build_plumed_abf_with_cv, build_plumed_metad_with_cv,
+        build_simple_mdp_with_opts,
+    },
+    mmpbsa::{
+        build_mmpbsa_in, build_mmpbsa_run_command, parse_mmpbsa_results_dat, MmpbsaConfig,
+        MmpbsaResultSummary,
+    },
     runner::{
         build_analysis_command, build_full_md_pipeline, convert_ps_to_mmpbsa_frames,
-        detect_existing_sa_loops, parse_ndx_groups, CommandSpec, MdPipelineConfig,
+        parse_ndx_groups, CommandSpec, MdPipelineConfig,
     },
     sa::{
         delete_solvent_molecules_gro, rollback_backup_file, SolventDeleteResult,
@@ -42,52 +48,23 @@ use gmx_core::{
     },
     text::{
         decode_text_bytes, probe_environment, read_text_file_bounded, validate_cli_arg,
-        validate_engine_executable_path, validate_fs_path, EnvironmentProbe, MAX_TEXT_READ_BYTES,
+        validate_fs_path, validate_studio_job_program, EnvironmentProbe, MAX_TEXT_READ_BYTES,
     },
     validation::{
         extract_grompp_warnings, load_structure_for_3d, parse_gro_preview,
         record_maxwarn_override_manifest, validate_gro_structure, validate_md_log, GroPreview,
         Structure3DData, ValidationResult,
     },
+    workspace::{
+        app_state_base_dir, inspect_workspace_dir, integrate_ligand_itp_into_top,
+        write_workspace_file_with_backup, WorkspaceOverview,
+    },
+    xtc::{seed_demo_workspace, DemoWorkspaceSummary, XtcSessionRegistry, XtcTrajectorySummary},
     xvg::{parse_xvg_file, XvgData},
 };
 use serde::Serialize;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
-
-const ALLOWED_LOCAL_WRITE_EXTENSIONS: &[&str] = &[
-    ".xvg", ".gro", ".pdb", ".log", ".edr", ".top", ".itp", ".mdp", ".json", ".jsonl", ".sh",
-    ".ps1", ".bat", ".md", ".txt", ".csv", ".dmtj", ".cub",
-];
-
-fn app_state_base_dir() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA")
-        .or_else(|| std::env::var_os("HOME"))
-        .map(|base| PathBuf::from(base).join("GROMACS-Studio"))
-}
-
-fn validate_safe_write_path(path: &Path) -> Result<(), String> {
-    validate_fs_path(path).map_err(|e| e.to_string())?;
-    if path.components().any(|c| matches!(c, Component::ParentDir)) {
-        return Err("安全拦截：写入路径不允许包含 '..' 路径穿越段".into());
-    }
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-    if name.is_empty()
-        || !ALLOWED_LOCAL_WRITE_EXTENSIONS
-            .iter()
-            .any(|ext| name.ends_with(ext))
-    {
-        return Err(format!(
-            "安全拦截：写入文件扩展名不在白名单内 ({name})，允许：{}",
-            ALLOWED_LOCAL_WRITE_EXTENSIONS.join(", ")
-        ));
-    }
-    Ok(())
-}
 
 async fn run_command_spec_captured(
     spec: &CommandSpec,
@@ -140,30 +117,6 @@ async fn run_command_spec_captured(
     }
 }
 
-#[derive(Debug, Serialize)]
-pub struct WorkspaceOverview {
-    pub workspace_dir: String,
-    pub exists: bool,
-    pub pdb_files: Vec<String>,
-    pub gro_files: Vec<String>,
-    pub top_files: Vec<String>,
-    pub itp_files: Vec<String>,
-    pub mdp_files: Vec<String>,
-    pub tpr_files: Vec<String>,
-    pub xtc_files: Vec<String>,
-    pub dmtj_files: Vec<String>,
-    pub edr_files: Vec<String>,
-    pub ndx_files: Vec<String>,
-    pub xvg_files: Vec<String>,
-    pub csv_files: Vec<String>,
-    pub jsonl_files: Vec<String>,
-    pub log_files: Vec<String>,
-    pub has_run_bundle: bool,
-    pub has_molnova_scene: bool,
-    pub next_sa_loop: usize,
-    pub last_completed_sa_loop: Option<usize>,
-}
-
 #[derive(Debug, Clone, Serialize)]
 pub struct JobLogEvent {
     pub job_id: String,
@@ -181,112 +134,7 @@ pub struct JobStatusEvent {
 
 #[tauri::command]
 fn inspect_workspace(workspace_dir: String) -> WorkspaceOverview {
-    let dir = Path::new(&workspace_dir);
-    let is_dir = dir.is_dir();
-    let (next_sa_loop, last_completed_sa_loop) = if is_dir {
-        detect_existing_sa_loops(dir, "sa_loop")
-    } else {
-        (1, None)
-    };
-    let mut overview = WorkspaceOverview {
-        workspace_dir: workspace_dir.clone(),
-        exists: is_dir,
-        pdb_files: Vec::new(),
-        gro_files: Vec::new(),
-        top_files: Vec::new(),
-        itp_files: Vec::new(),
-        mdp_files: Vec::new(),
-        tpr_files: Vec::new(),
-        xtc_files: Vec::new(),
-        dmtj_files: Vec::new(),
-        edr_files: Vec::new(),
-        ndx_files: Vec::new(),
-        xvg_files: Vec::new(),
-        csv_files: Vec::new(),
-        jsonl_files: Vec::new(),
-        log_files: Vec::new(),
-        has_run_bundle: is_dir && dir.join("bundle.json").is_file(),
-        has_molnova_scene: is_dir
-            && (dir.join("molnova_scene.json").is_file()
-                || dir.join("outputs").join("molnova_scene.json").is_file()),
-        next_sa_loop,
-        last_completed_sa_loop,
-    };
-    if dir.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                if let Some(name) = entry.file_name().to_str() {
-                    let lower = name.to_ascii_lowercase();
-                    if lower.ends_with(".pdb") {
-                        overview.pdb_files.push(name.to_string());
-                    } else if lower.ends_with(".gro") {
-                        overview.gro_files.push(name.to_string());
-                    } else if lower.ends_with(".top") {
-                        overview.top_files.push(name.to_string());
-                    } else if lower.ends_with(".itp") {
-                        overview.itp_files.push(name.to_string());
-                    } else if lower.ends_with(".mdp") {
-                        overview.mdp_files.push(name.to_string());
-                    } else if lower.ends_with(".tpr") {
-                        overview.tpr_files.push(name.to_string());
-                    } else if lower.ends_with(".xtc") || lower.ends_with(".trr") {
-                        overview.xtc_files.push(name.to_string());
-                    } else if lower.ends_with(".dmtj") {
-                        overview.dmtj_files.push(name.to_string());
-                    } else if lower.ends_with(".edr") {
-                        overview.edr_files.push(name.to_string());
-                    } else if lower.ends_with(".ndx") {
-                        overview.ndx_files.push(name.to_string());
-                    } else if lower.ends_with(".xvg") {
-                        overview.xvg_files.push(name.to_string());
-                    } else if lower.ends_with(".csv") {
-                        overview.csv_files.push(name.to_string());
-                    } else if lower.ends_with(".jsonl") {
-                        overview.jsonl_files.push(name.to_string());
-                    } else if lower.ends_with(".log") {
-                        overview.log_files.push(name.to_string());
-                    }
-                }
-            }
-        }
-        for sub in ["outputs", "analysis_csv", "transport_csv"] {
-            let sub_dir = dir.join(sub);
-            if sub_dir.is_dir() {
-                if let Ok(entries) = std::fs::read_dir(&sub_dir) {
-                    for entry in entries.flatten() {
-                        if let Some(name) = entry.file_name().to_str() {
-                            let rel = format!("{sub}/{name}");
-                            let lower = name.to_ascii_lowercase();
-                            if lower.ends_with(".csv") {
-                                overview.csv_files.push(rel);
-                            } else if lower.ends_with(".jsonl") {
-                                overview.jsonl_files.push(rel);
-                            } else if lower.ends_with(".dmtj") {
-                                overview.dmtj_files.push(rel);
-                            } else if lower.ends_with(".xtc") {
-                                overview.xtc_files.push(rel);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        overview.pdb_files.sort();
-        overview.gro_files.sort();
-        overview.top_files.sort();
-        overview.itp_files.sort();
-        overview.mdp_files.sort();
-        overview.tpr_files.sort();
-        overview.xtc_files.sort();
-        overview.dmtj_files.sort();
-        overview.edr_files.sort();
-        overview.ndx_files.sort();
-        overview.xvg_files.sort();
-        overview.csv_files.sort();
-        overview.jsonl_files.sort();
-        overview.log_files.sort();
-    }
-    overview
+    inspect_workspace_dir(&workspace_dir)
 }
 
 #[tauri::command]
@@ -350,6 +198,14 @@ fn build_mdp_file_cmd(
     anneal_temps: Option<String>,
     anneal_times: Option<String>,
     tc_grps: Option<String>,
+    plumed_cv: Option<String>,
+    plumed_atoms: Option<String>,
+    plumed_biasfactor: Option<f64>,
+    plumed_height: Option<f64>,
+    plumed_sigma: Option<f64>,
+    plumed_min: Option<f64>,
+    plumed_max: Option<f64>,
+    plumed_bins: Option<i32>,
 ) -> String {
     match kind.as_str() {
         "anneal" => {
@@ -365,10 +221,24 @@ fn build_mdp_file_cmd(
                 .split_whitespace()
                 .filter_map(|s| s.parse().ok())
                 .collect();
-            build_annealing_mdp("anneal", &times, &temps, "single")
+            build_annealing_mdp_with_groups("anneal", &times, &temps, "single", tc_grps.as_deref())
         }
-        "plumed_metad" => build_plumed_metad(10.0, 1.2, 0.05),
-        "plumed_abf" => build_plumed_abf(0.2, 2.5, 50),
+        "plumed_metad" => build_plumed_metad_with_cv(
+            plumed_cv.as_deref().unwrap_or("DISTANCE"),
+            plumed_atoms.as_deref().unwrap_or("1,8"),
+            plumed_biasfactor.unwrap_or(10.0),
+            plumed_height.unwrap_or(1.2),
+            plumed_sigma.unwrap_or(0.05),
+            temp_k,
+            500,
+        ),
+        "plumed_abf" => build_plumed_abf_with_cv(
+            plumed_cv.as_deref().unwrap_or("DISTANCE"),
+            plumed_atoms.as_deref().unwrap_or("1,8"),
+            plumed_min.unwrap_or(0.2),
+            plumed_max.unwrap_or(2.5),
+            plumed_bins.unwrap_or(50),
+        ),
         _ => build_simple_mdp_with_opts(
             &kind,
             dt,
@@ -384,6 +254,40 @@ fn build_mdp_file_cmd(
 #[tauri::command]
 fn build_mmpbsa_in_cmd(cfg: MmpbsaConfig) -> String {
     build_mmpbsa_in(&cfg)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn build_mmpbsa_run_cmd(
+    exe: String,
+    input_in: String,
+    tpr: String,
+    xtc: String,
+    ndx: String,
+    top: Option<String>,
+    receptor_group: usize,
+    ligand_group: usize,
+    output_dat: String,
+    ff_preset: Option<String>,
+) -> Result<CommandSpec, String> {
+    build_mmpbsa_run_command(
+        &exe,
+        &input_in,
+        &tpr,
+        &xtc,
+        &ndx,
+        top.as_deref(),
+        receptor_group,
+        ligand_group,
+        &output_dat,
+        ff_preset.as_deref(),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn parse_mmpbsa_results_cmd(dat_path: String) -> Result<MmpbsaResultSummary, String> {
+    parse_mmpbsa_results_dat(Path::new(&dat_path)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -820,19 +724,7 @@ async fn submit_job(
     if matches!(target, ExecutionTarget::Local { .. }) {
         let wd = Path::new(&work_dir);
         for spec in &specs {
-            let base = Path::new(&spec.program)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let engine_kind = if base.starts_with("dynamol") {
-                "dynamol"
-            } else if base.starts_with("molnova") {
-                "molnova"
-            } else {
-                "gromacs"
-            };
-            validate_engine_executable_path(engine_kind, &spec.program, Some(wd))
+            validate_studio_job_program(&spec.program, Some(wd), true)
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -923,18 +815,62 @@ async fn pick_file(
 
 #[tauri::command]
 fn write_file_cmd(path: String, content: String) -> Result<(), String> {
-    let p = Path::new(&path);
-    validate_safe_write_path(p)?;
-    if let Err(e) = backup_before_overwrite(p) {
-        return Err(format!("覆盖前备份 .bak 失败，已终止写入 {path}: {e}"));
-    }
-    std::fs::write(p, content).map_err(|e| format!("写入文件失败 {path}: {e}"))
+    write_workspace_file_with_backup(Path::new(&path), &content).map(|_| ())
 }
 
 #[tauri::command]
 fn read_file_cmd(path: String) -> Result<String, String> {
     read_text_file_bounded(Path::new(&path), MAX_TEXT_READ_BYTES)
         .map_err(|e| format!("读取文件失败 {path}: {e}"))
+}
+
+#[tauri::command]
+fn open_xtc_session_cmd(
+    xtc: tauri::State<'_, XtcSessionRegistry>,
+    xtc_path: String,
+    topology_path: Option<String>,
+    max_solvent_atoms: Option<usize>,
+) -> Result<XtcTrajectorySummary, String> {
+    xtc.open_session(
+        Path::new(&xtc_path),
+        topology_path.as_deref().map(Path::new),
+        max_solvent_atoms.unwrap_or(4500),
+    )
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_xtc_frame_bin_cmd(
+    xtc: tauri::State<'_, XtcSessionRegistry>,
+    session_id: String,
+    frame_idx: u32,
+    unwrap_pbc: Option<bool>,
+) -> Result<tauri::ipc::Response, String> {
+    let bytes = xtc
+        .get_frame_binary(&session_id, frame_idx, unwrap_pbc.unwrap_or(false))
+        .map_err(|e| e.to_string())?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+fn close_xtc_session_cmd(xtc: tauri::State<'_, XtcSessionRegistry>, session_id: String) -> bool {
+    xtc.close_session(&session_id)
+}
+
+#[tauri::command]
+fn seed_demo_workspace_cmd(base_dir: String) -> Result<DemoWorkspaceSummary, String> {
+    seed_demo_workspace(Path::new(&base_dir)).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn integrate_itp_into_top_cmd(
+    top_path: String,
+    itp_rel_path: String,
+    mol_name: String,
+    mol_count: usize,
+) -> Result<String, String> {
+    integrate_ligand_itp_into_top(Path::new(&top_path), &itp_rel_path, &mol_name, mol_count)
+        .map_err(|e| e.to_string())
 }
 
 // ── Phase D: Dual-Engine Ecosystem (`dynamol.run_bundle.v1`, `molnova.scene.v1`) & GPU AutoTuner ──
@@ -1148,11 +1084,11 @@ fn build_molnova_render_cmd(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let state_dir = app_state_base_dir().map(|base| base.join("jobs"));
-    let jobs = gmx_core::jobs::Jobs::with_dirs(None, state_dir)
-        .unwrap_or_else(|_| gmx_core::jobs::Jobs::default());
+    let jobs = gmx_core::jobs::Jobs::with_shared_default(None);
+    let xtc_registry = XtcSessionRegistry::default();
     tauri::Builder::default()
         .manage(jobs)
+        .manage(xtc_registry)
         .invoke_handler(tauri::generate_handler![
             inspect_workspace,
             parse_gro_preview_cmd,
@@ -1165,6 +1101,8 @@ pub fn run() {
             build_md_pipeline_cmd,
             build_mdp_file_cmd,
             build_mmpbsa_in_cmd,
+            build_mmpbsa_run_cmd,
+            parse_mmpbsa_results_cmd,
             build_analysis_cmd,
             convert_mmpbsa_frames_cmd,
             parse_ndx_cmd,
@@ -1196,6 +1134,11 @@ pub fn run() {
             pick_file,
             write_file_cmd,
             read_file_cmd,
+            open_xtc_session_cmd,
+            get_xtc_frame_bin_cmd,
+            close_xtc_session_cmd,
+            seed_demo_workspace_cmd,
+            integrate_itp_into_top_cmd,
             probe_environment_cmd,
             rollback_backup_cmd,
             read_manifest_cmd,

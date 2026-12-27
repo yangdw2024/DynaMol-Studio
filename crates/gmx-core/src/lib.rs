@@ -10,6 +10,8 @@ pub mod targets;
 pub mod telemetry;
 pub mod text;
 pub mod validation;
+pub mod workspace;
+pub mod xtc;
 pub mod xvg;
 
 use thiserror::Error;

@@ -23,12 +23,14 @@ use gmx_core::{
         validate_gro_structure, validate_maxwarn, validate_md_log, DEFAULT_MAXWARN,
         MAXWARN_HARD_CAP, SA_SAFE_MAXWARN,
     },
+    workspace::inspect_workspace_dir,
+    xtc::{scan_or_load_xtc_index, seed_demo_workspace, XtcSessionRegistry},
 };
 use rmcp::{
     model::{CallToolResult, Content, Implementation, ServerCapabilities, ServerInfo},
     schemars, tool, Error as McpError, ServerHandler,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 #[derive(Debug, Clone, Default)]
 pub struct GmxMcpServer {
@@ -258,21 +260,25 @@ pub struct ExportMolnovaParams {
     pub headless_out_png: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
-struct WorkspaceSummary {
-    workspace_dir: String,
-    exists: bool,
-    gro_files: Vec<String>,
-    top_files: Vec<String>,
-    mdp_files: Vec<String>,
-    ndx_files: Vec<String>,
-    log_files: Vec<String>,
-    dmtj_files: Vec<String>,
-    csv_files: Vec<String>,
-    jsonl_files: Vec<String>,
-    has_run_bundle: bool,
-    next_sa_loop: usize,
-    last_completed_sa_loop: Option<usize>,
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct InspectXtcParams {
+    #[schemars(
+        description = "Absolute or workspace path to a GROMACS .xtc binary trajectory file"
+    )]
+    pub xtc_path: String,
+    #[serde(default)]
+    #[schemars(
+        description = "Optional path to a matching .gro or .pdb structure file to check full / dry-solute atom count compatibility"
+    )]
+    pub topology_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SeedDemoParams {
+    #[schemars(
+        description = "Parent directory where the self-contained 'demo_box/' OPV PM6:CF 24-atom + 24-frame .xtc sample workspace will be created"
+    )]
+    pub base_dir: String,
 }
 
 fn is_safe_simple_filename(name: &str, expected_ext: Option<&str>) -> bool {
@@ -287,7 +293,10 @@ fn is_safe_simple_filename(name: &str, expected_ext: Option<&str>) -> bool {
 #[tool(tool_box)]
 impl GmxMcpServer {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            jobs: Jobs::with_shared_default(None),
+            job_profile: None,
+        }
     }
 
     pub fn from_environment() -> anyhow::Result<Self> {
@@ -295,12 +304,11 @@ impl GmxMcpServer {
             Some(path) => Some(serde_json::from_slice(&std::fs::read(path)?)?),
             None => None,
         };
-        let jobs = Jobs::with_report_dir(
-            job_profile
-                .as_ref()
-                .and_then(|profile| profile.report_dir.clone()),
-        )
-        .map_err(anyhow::Error::msg)?;
+        let report_dir = job_profile
+            .as_ref()
+            .and_then(|profile| profile.report_dir.clone());
+        let shared_state = gmx_core::workspace::app_state_base_dir().map(|b| b.join("jobs_state"));
+        let jobs = Jobs::with_dirs(report_dir, shared_state).map_err(anyhow::Error::msg)?;
         Ok(Self { job_profile, jobs })
     }
 
@@ -559,73 +567,23 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Inspect a GROMACS / DynaMol simulation directory: list .gro, .top, .mdp, .ndx, .log, .dmtj, .csv, .jsonl files, check dynamol.run_bundle.v1, and detect SA loops."
+        description = "Inspect a GROMACS / DynaMol simulation directory: list .pdb, .gro, .top, .itp, .mdp, .tpr, .xtc, .dmtj, .edr, .ndx, .xvg, .csv, .jsonl, .log files, check dynamol.run_bundle.v1 / molnova.scene.v1, and detect SA loops."
     )]
     async fn inspect_workspace(
         &self,
         #[tool(aggr)] params: WorkspaceInspectParams,
     ) -> Result<CallToolResult, McpError> {
-        let dir = Path::new(&params.workspace_dir);
-        let prefix = params.sa_prefix.as_deref().unwrap_or("sa_loop");
-        let (next_loop, last_done) = if dir.is_dir() {
-            detect_existing_sa_loops(dir, prefix)
-        } else {
-            (1, None)
-        };
-        let mut summary = WorkspaceSummary {
-            workspace_dir: params.workspace_dir.clone(),
-            exists: dir.is_dir(),
-            gro_files: Vec::new(),
-            top_files: Vec::new(),
-            mdp_files: Vec::new(),
-            ndx_files: Vec::new(),
-            log_files: Vec::new(),
-            dmtj_files: Vec::new(),
-            csv_files: Vec::new(),
-            jsonl_files: Vec::new(),
-            has_run_bundle: dir.join("bundle.json").is_file(),
-            next_sa_loop: next_loop,
-            last_completed_sa_loop: last_done,
-        };
-
-        if dir.is_dir() {
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                        let lower = name.to_ascii_lowercase();
-                        if lower.ends_with(".gro") {
-                            summary.gro_files.push(name.to_string());
-                        } else if lower.ends_with(".top") {
-                            summary.top_files.push(name.to_string());
-                        } else if lower.ends_with(".mdp") {
-                            summary.mdp_files.push(name.to_string());
-                        } else if lower.ends_with(".ndx") {
-                            summary.ndx_files.push(name.to_string());
-                        } else if lower.ends_with(".log") {
-                            summary.log_files.push(name.to_string());
-                        } else if lower.ends_with(".dmtj") {
-                            summary.dmtj_files.push(name.to_string());
-                        } else if lower.ends_with(".csv") {
-                            summary.csv_files.push(name.to_string());
-                        } else if lower.ends_with(".jsonl") {
-                            summary.jsonl_files.push(name.to_string());
-                        }
-                    }
-                }
+        let mut overview = inspect_workspace_dir(&params.workspace_dir);
+        if let Some(prefix) = params.sa_prefix.as_deref().filter(|p| *p != "sa_loop") {
+            let dir = Path::new(&params.workspace_dir);
+            if dir.is_dir() {
+                let (next_loop, last_done) = detect_existing_sa_loops(dir, prefix);
+                overview.next_sa_loop = next_loop;
+                overview.last_completed_sa_loop = last_done;
             }
-            summary.gro_files.sort();
-            summary.top_files.sort();
-            summary.mdp_files.sort();
-            summary.ndx_files.sort();
-            summary.log_files.sort();
-            summary.dmtj_files.sort();
-            summary.csv_files.sort();
-            summary.jsonl_files.sort();
         }
-
         Ok(CallToolResult::success(vec![Content::text(
-            serde_json::to_string_pretty(&summary).unwrap_or_default(),
+            serde_json::to_string_pretty(&overview).unwrap_or_default(),
         )]))
     }
 
@@ -1114,6 +1072,62 @@ impl GmxMcpServer {
             Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
         }
     }
+
+    #[tool(
+        description = "Index a GROMACS .xtc binary trajectory via pure-Rust sparse XDR header scanning (zero 3DF decompression overhead), returning frame count, time span (ps), median dt, and optional .gro/.pdb topology atom-count compatibility."
+    )]
+    async fn inspect_xtc_trajectory(
+        &self,
+        #[tool(aggr)] params: InspectXtcParams,
+    ) -> Result<CallToolResult, McpError> {
+        let xtc_p = Path::new(&params.xtc_path);
+        match scan_or_load_xtc_index(xtc_p) {
+            Ok((natoms, frames)) => {
+                let topo_match = if let Some(ref tp) = params.topology_path {
+                    let reg = XtcSessionRegistry::default();
+                    match reg.open_session(xtc_p, Some(Path::new(tp)), 4500) {
+                        Ok(s) => serde_json::json!({
+                            "compatible": true,
+                            "match_mode": s.match_mode,
+                            "streamed_atoms": s.streamed_atoms,
+                        }),
+                        Err(e) => serde_json::json!({
+                            "compatible": false,
+                            "error": e.to_string(),
+                        }),
+                    }
+                } else {
+                    serde_json::Value::Null
+                };
+                Ok(CallToolResult::success(vec![Content::json(
+                    serde_json::json!({
+                        "xtc_path": params.xtc_path,
+                        "natoms": natoms,
+                        "total_frames": frames.len(),
+                        "start_time_ps": frames.first().map(|f| f.time_ps).unwrap_or(0.0),
+                        "end_time_ps": frames.last().map(|f| f.time_ps).unwrap_or(0.0),
+                        "first_step": frames.first().map(|f| f.step).unwrap_or(0),
+                        "last_step": frames.last().map(|f| f.step).unwrap_or(0),
+                        "topology_check": topo_match,
+                    }),
+                )?]))
+            }
+            Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        }
+    }
+
+    #[tool(
+        description = "Seed a self-contained built-in 24-atom OPV PM6:CF demo workspace ('demo_box/') with a real 24-frame 3DF-compressed .xtc trajectory, .gro, .top, .itp, .mdp, .xvg, md.log, and FINAL_RESULTS_MMPBSA.dat."
+    )]
+    async fn seed_demo_workspace(
+        &self,
+        #[tool(aggr)] params: SeedDemoParams,
+    ) -> Result<CallToolResult, McpError> {
+        match seed_demo_workspace(Path::new(&params.base_dir)) {
+            Ok(summary) => Ok(CallToolResult::success(vec![Content::json(summary)?])),
+            Err(e) => Ok(CallToolResult::error(vec![Content::text(e.to_string())])),
+        }
+    }
 }
 
 #[tool(tool_box)]
@@ -1121,7 +1135,7 @@ impl ServerHandler for GmxMcpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "GROMACS-Studio Dual-Engine MCP Server (GROMACS + DynaMol): inspect workspaces, audit/tune MDP GPU sync bottlenecks, manage dynamol.run_bundle.v1 packages, enforce physical equilibration gates & -maxwarn 0 policies, stream telemetry.jsonl/md.log, and export molnova.scene.v1 600 DPI 3D rendering bundles."
+                "GROMACS-Studio Dual-Engine MCP Server (GROMACS + DynaMol): inspect workspaces & .xtc binary trajectories, seed built-in OPV demo boxes, audit/tune MDP GPU sync bottlenecks, manage dynamol.run_bundle.v1 packages, enforce physical equilibration gates & -maxwarn 0 policies, stream telemetry.jsonl/md.log, and export molnova.scene.v1 600 DPI 3D rendering bundles."
                     .into(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),
@@ -1139,13 +1153,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn mcp_server_initializes_cleanly_with_all_18_tools() {
+    fn mcp_server_initializes_cleanly_with_all_20_tools() {
         let server = GmxMcpServer::new();
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert_eq!(info.server_info.name, "gmx-mcp");
         assert_eq!(info.server_info.version, "0.4.1");
         let tools = GmxMcpServer::tool_box().list();
-        assert_eq!(tools.len(), 18);
+        assert_eq!(tools.len(), 20);
     }
 }

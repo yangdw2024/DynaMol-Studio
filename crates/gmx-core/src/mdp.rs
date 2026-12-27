@@ -91,6 +91,16 @@ pub fn build_simple_mdp_with_opts(
 }
 
 pub fn build_annealing_mdp(prefix: &str, times: &[f64], temps: &[f64], mode: &str) -> String {
+    build_annealing_mdp_with_groups(prefix, times, temps, mode, None)
+}
+
+pub fn build_annealing_mdp_with_groups(
+    prefix: &str,
+    times: &[f64],
+    temps: &[f64],
+    mode: &str,
+    tc_grps: Option<&str>,
+) -> String {
     let pair_len = times.len().min(temps.len());
     let (clean_times, clean_temps): (Vec<f64>, Vec<f64>) = if pair_len >= 2 {
         (times[..pair_len].to_vec(), temps[..pair_len].to_vec())
@@ -112,6 +122,38 @@ pub fn build_annealing_mdp(prefix: &str, times: &[f64], temps: &[f64], mode: &st
         .join(" ");
     let first_temp = clean_temps.first().copied().unwrap_or(300.0);
 
+    let groups: Vec<&str> = tc_grps
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("System")
+        .split_whitespace()
+        .collect();
+    let group_count = groups.len().max(1);
+    let tc_grps_str = groups.join(" ");
+    let tau_t_str = std::iter::repeat_n("0.1", group_count)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ref_t_str = std::iter::repeat_n(format!("{first_temp}"), group_count)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let safe_mode = match mode.trim() {
+        "periodic" => "periodic",
+        "no" => "no",
+        _ => "single",
+    };
+    let mode_str = std::iter::repeat_n(safe_mode, group_count)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let npoints_str = std::iter::repeat_n(format!("{npoints}"), group_count)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let all_times_str = std::iter::repeat_n(time_str, group_count)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let all_temps_str = std::iter::repeat_n(temp_str, group_count)
+        .collect::<Vec<_>>()
+        .join(" ");
+
     format!(
         "; 退火模拟 MDP 参数文件 ({prefix})\n\
 integrator              = md\n\
@@ -129,47 +171,110 @@ rvdw                    = 1.0\n\
 pbc                     = xyz\n\
 constraints             = h-bonds\n\
 tcoupl                  = V-rescale\n\
-tc-grps                 = System\n\
-tau_t                   = 0.1\n\
-ref_t                   = {first_temp}\n\
-annealing               = {mode}\n\
-annealing-npoints       = {npoints}\n\
-annealing-time          = {time_str}\n\
-annealing-temp          = {temp_str}\n\
+tc-grps                 = {tc_grps_str}\n\
+tau_t                   = {tau_t_str}\n\
+ref_t                   = {ref_t_str}\n\
+annealing               = {mode_str}\n\
+annealing-npoints       = {npoints_str}\n\
+annealing-time          = {all_times_str}\n\
+annealing-temp          = {all_temps_str}\n\
 gen-vel                 = no\n\
 continuation            = yes\n"
     )
 }
 
+fn sanitize_plumed_atoms(atoms_spec: &str, cv_kind: &str) -> (String, String) {
+    let kind_clean = match cv_kind.trim().to_ascii_uppercase().as_str() {
+        "TORSION" => "TORSION",
+        "GYRATION" => "GYRATION",
+        "ANGLE" => "ANGLE",
+        _ => "DISTANCE",
+    };
+    let clean_atoms: String = atoms_spec
+        .chars()
+        .filter(|c| c.is_ascii_digit() || matches!(c, ',' | '-'))
+        .collect();
+    let fallback = match kind_clean {
+        "TORSION" => "1,2,3,4",
+        "ANGLE" => "1,2,3",
+        "GYRATION" => "1-8",
+        _ => "1,8",
+    };
+    let atoms = if clean_atoms.trim_matches(',').is_empty() {
+        fallback.to_string()
+    } else {
+        clean_atoms
+    };
+    let cv_line = if kind_clean == "GYRATION" {
+        format!("cv1: GYRATION TYPE=RADIUS ATOMS={atoms}")
+    } else {
+        format!("cv1: {kind_clean} ATOMS={atoms}")
+    };
+    (cv_line, "cv1".to_string())
+}
+
 pub fn build_plumed_metad(biasfactor: f64, height: f64, sigma: f64) -> String {
+    build_plumed_metad_with_cv("DISTANCE", "1,8", biasfactor, height, sigma, 300.0, 500)
+}
+
+pub fn build_plumed_metad_with_cv(
+    cv_kind: &str,
+    atoms_spec: &str,
+    biasfactor: f64,
+    height: f64,
+    sigma: f64,
+    temp_k: f64,
+    pace: u32,
+) -> String {
+    let (cv_line, label) = sanitize_plumed_atoms(atoms_spec, cv_kind);
+    let safe_pace = pace.max(10);
+    let safe_temp = if temp_k.is_finite() && temp_k > 10.0 {
+        temp_k
+    } else {
+        300.0
+    };
     format!(
-        "# PLUMED Metadynamics Input\n\
-d1: DISTANCE ATOMS=1,100\n\
+        "# PLUMED Well-Tempered Metadynamics Input\n\
+{cv_line}\n\
 METAD ...\n\
   LABEL=metad\n\
-  ARG=d1\n\
-  PACE=500\n\
+  ARG={label}\n\
+  PACE={safe_pace}\n\
   HEIGHT={height}\n\
   SIGMA={sigma}\n\
   BIASFACTOR={biasfactor}\n\
-  TEMP=300\n\
+  TEMP={safe_temp}\n\
   FILE=HILLS\n\
 ... METAD\n\
-PRINT ARG=d1,metad.bias STRIDE=100 FILE=COLVAR\n"
+PRINT ARG={label},metad.bias STRIDE=100 FILE=COLVAR\n"
     )
 }
 
 pub fn build_plumed_abf(min_val: f64, max_val: f64, nbins: i32) -> String {
+    build_plumed_abf_with_cv("DISTANCE", "1,8", min_val, max_val, nbins)
+}
+
+pub fn build_plumed_abf_with_cv(
+    cv_kind: &str,
+    atoms_spec: &str,
+    min_val: f64,
+    max_val: f64,
+    nbins: i32,
+) -> String {
+    let (cv_line, label) = sanitize_plumed_atoms(atoms_spec, cv_kind);
+    let safe_bins = nbins.clamp(10, 2000);
     format!(
-        "# PLUMED ABF Input\n\
-d1: DISTANCE ATOMS=1,100\n\
-ABF ...\n\
-  ARG=d1\n\
+        "# PLUMED Extended-System ABF / DRR Input\n\
+{cv_line}\n\
+DRR ...\n\
+  LABEL=abf\n\
+  ARG={label}\n\
+  FULLSAMPLES=500\n\
   GRID_MIN={min_val}\n\
   GRID_MAX={max_val}\n\
-  GRID_BIN={nbins}\n\
-... ABF\n\
-PRINT ARG=d1 STRIDE=100 FILE=COLVAR\n"
+  GRID_BIN={safe_bins}\n\
+... DRR\n\
+PRINT ARG={label},abf.{label}_fict STRIDE=100 FILE=COLVAR\n"
     )
 }
 

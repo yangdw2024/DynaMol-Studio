@@ -1468,6 +1468,7 @@ name = "gmx-core"
 version = "0.4.1"
 dependencies = [
  "chrono",
+ "molly",
  "regex",
  "serde",
  "serde_json",
@@ -2244,6 +2245,12 @@ dependencies = [
  "wasi",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "molly"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75dccedc345e14623ecc79262729c65fb6a7262751e1ad7e4230664475c7957b"
 
 [[package]]
 name = "muda"

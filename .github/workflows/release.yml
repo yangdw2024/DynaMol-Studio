@@ -249,7 +249,8 @@ jobs:
           mkdir -p "release_pkg/${PKG_DIR}"
           cp "target/${TARGET}/release/gmx-mcp" "release_pkg/${PKG_DIR}/"
           cp "target/${TARGET}/release/gmx-studio-daemon" "release_pkg/${PKG_DIR}/"
-          chmod +x "release_pkg/${PKG_DIR}/gmx-mcp" "release_pkg/${PKG_DIR}/gmx-studio-daemon"
+          cp "target/${TARGET}/release/gmx-studio-sa-delete" "release_pkg/${PKG_DIR}/"
+          chmod +x "release_pkg/${PKG_DIR}/gmx-mcp" "release_pkg/${PKG_DIR}/gmx-studio-daemon" "release_pkg/${PKG_DIR}/gmx-studio-sa-delete"
           cp -r dist "release_pkg/${PKG_DIR}/dist"
           cp README.md README_ZH.md LICENSE "release_pkg/${PKG_DIR}/"
           tar -C release_pkg -czf "release_pkg/${ARCHIVE}" "${PKG_DIR}"
@@ -266,6 +267,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path $Stage | Out-Null
           Copy-Item "target/$env:TARGET/release/gmx-mcp.exe" -Destination $Stage
           Copy-Item "target/$env:TARGET/release/gmx-studio-daemon.exe" -Destination $Stage
+          Copy-Item "target/$env:TARGET/release/gmx-studio-sa-delete.exe" -Destination $Stage
           Copy-Item "dist" -Destination (Join-Path $Stage "dist") -Recurse
           Copy-Item "README.md", "README_ZH.md", "LICENSE" -Destination $Stage
           Compress-Archive -Path $Stage -DestinationPath "release_pkg/$PkgDir.zip" -Force

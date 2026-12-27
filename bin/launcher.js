@@ -85,7 +85,12 @@ function extractArchive(archivePath, outDir, archiveExt) {
 }
 
 async function ensureBinary(binName) {
-  const envKey = binName === "gmx-studio-daemon" ? "GMX_STUDIO_DAEMON_BIN" : "GMX_MCP_BIN";
+  const envKey =
+    binName === "gmx-studio-daemon"
+      ? "GMX_STUDIO_DAEMON_BIN"
+      : binName === "gmx-studio-sa-delete"
+      ? "GMX_STUDIO_SA_DELETE_BIN"
+      : "GMX_MCP_BIN";
   const envOverride = process.env[envKey];
   if (envOverride && fs.existsSync(envOverride)) {
     return envOverride;

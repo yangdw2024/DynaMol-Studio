@@ -44,15 +44,15 @@ interface McpStudioTabProps {
 
 type AiWorkspaceMode = "prompt_handoff" | "cli_bridge" | "mcp_tools";
 
-// Exact 1:1 parity with all 18 tools exposed by `crates/gmx-mcp/src/lib.rs`
+// Exact 1:1 parity with all 20 tools exposed by `crates/gmx-mcp/src/lib.rs`
 const MCP_TOOLS = [
   { name: "submit_mdrun", desc: "在已配置的本地或 Linux SSH 工作目录启动 GROMACS 或 DynaMol" },
-  { name: "gromacs_job_status", desc: "查询双引擎作业阶段、最新进度步和实时日志" },
+  { name: "gromacs_job_status", desc: "查询双引擎作业阶段、最新进度步和实时日志（跨进程共享账本）" },
   { name: "list_gromacs_jobs", desc: "列出全部活动与历史持久化的 GROMACS / DynaMol 作业" },
-  { name: "cancel_gromacs_job", desc: "停止当前 MCP 会话提交的本地/通道进程" },
+  { name: "cancel_gromacs_job", desc: "跨会话安全终止当前活动本地或远程代理进程" },
   { name: "gromacs_job_report", desc: "读取结束时间、退出码和日志证据" },
   { name: "generate_scientific_report", desc: "联合执行证据与 .gro/md.log/telemetry.jsonl 校验生成可溯源科研报告" },
-  { name: "inspect_workspace", desc: "扫描 .gro/.top/.mdp/.dmtj/.csv/.jsonl、RunBundle 并检测 SA 循环" },
+  { name: "inspect_workspace", desc: "全量扫描 18 类模拟与后处理产物、RunBundle 并检测 SA 循环" },
   { name: "validate_structure_and_log", desc: "物理校验 .gro、md.log/telemetry.jsonl 及二进制轨迹 CRLF 完整性" },
   { name: "build_md_pipeline_dry_run", desc: "生成 GROMACS (-maxwarn 0) 或 DynaMol (--evap-z) 全流程 Dry-Run 命令" },
   { name: "check_grompp_safety", desc: "执行 -maxwarn 0 安全策略并记录至 simulation_manifest.json" },
@@ -64,6 +64,8 @@ const MCP_TOOLS = [
   { name: "manage_dynamol_run_bundle", desc: "导入或导出零绝对盘符跨仓契约包 dynamol.run_bundle.v1" },
   { name: "evaluate_stage_equilibration_gate", desc: "执行 EM/NVT/NPT/蒸发阶段物理平衡门禁裁决" },
   { name: "export_molnova_scene_bundle", desc: "导出 molnova.scene.v1 清单移交 MolNova 600 DPI 离线 AO 渲染" },
+  { name: "inspect_xtc_trajectory", desc: "纯 Rust 稀疏 XDR 帧头扫描 .xtc 总帧数、时间跨度与拓扑原子兼容性" },
+  { name: "seed_demo_workspace", desc: "一键在指定目录生成自包含 24 原子 + 24 帧真实 .xtc 的 OPV PM6:CF 示例盒" },
 ];
 
 export const McpStudioTab: React.FC<McpStudioTabProps> = ({
@@ -253,7 +255,7 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
               [
                 { id: "prompt_handoff", label: "Prompt 接力 (零 Key)", icon: Sparkles },
                 { id: "cli_bridge", label: "本机 CLI 桥接", icon: Terminal },
-                { id: "mcp_tools", label: "外部 MCP (18 工具)", icon: Cpu },
+                { id: "mcp_tools", label: "外部 MCP (20 工具)", icon: Cpu },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
@@ -672,8 +674,8 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
               <Cpu className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
               <span>
                 {lang === "zh"
-                  ? "AI Agent MCP 服务器工作室 (Rust rmcp SDK · stdio · 18 工具)"
-                  : "AI Agent MCP Studio (Rust rmcp SDK · stdio · 18 tools)"}
+                  ? "AI Agent MCP 服务器工作室 (Rust rmcp SDK · stdio · 20 工具)"
+                  : "AI Agent MCP Studio (Rust rmcp SDK · stdio · 20 tools)"}
               </span>
             </div>
           </div>

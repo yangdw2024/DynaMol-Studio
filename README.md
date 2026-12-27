@@ -7,7 +7,7 @@
 
 [English](README.md) | [中文说明](README_ZH.md) | [Full User Manual (中文说明书)](docs/USER_MANUAL.md) | [Validation & Boundaries](docs/VALIDATION.md)
 
-**GROMACS Studio** is a next-generation dual-engine (`GROMACS + DynaMol`) molecular dynamics workbench, hardware-aware GPU AutoTuner, headless web daemon (`gmx-studio-daemon`), and official 18-tool Rust MCP server (`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`), engineered for the 8-repository OPV/OSC computational ecosystem (`dynamol.run_bundle.v1`, `telemetry.jsonl`, `ecofig.style.v1`, and `molnova.scene.v1`).
+**GROMACS Studio** is a next-generation dual-engine (`GROMACS + DynaMol`) molecular dynamics workbench, hardware-aware GPU AutoTuner, full-parity headless web daemon (`gmx-studio-daemon`), standalone transactional solvent evaporation CLI (`gmx-studio-sa-delete`), and official 20-tool Rust MCP server (`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`), engineered for the 8-repository OPV/OSC computational ecosystem (`dynamol.run_bundle.v1`, `telemetry.jsonl`, `ecofig.style.v1`, and `molnova.scene.v1`).
 
 > **Scientific honesty**: Exit code `0` confirms process completion—never force-field, ensemble, or convergence correctness. Always inspect `.gro`, `md.log`, and equilibrium criteria.
 
@@ -20,9 +20,9 @@
 - **Dockable Zero-Dead-Panel Workbench**: Free resizing, split presets (`Simulation` / `3D Viewer` / `Analysis` / `Split`), maximize, and pop-out floating groups powered by Dockview.
 - **9 Scientific Themes + 8 Font Presets + ClearType Fidelity**: 3 light (`light`, `ivory`, `cyan`) and 6 neutral-charcoal dark (`graphite`, `nord`, `midnight`, `emerald`, `amber`, `obsidian`) themes, `12–26px` root font scaling, Arial + Microsoft YaHei pairing, and native Windows ClearType (`-webkit-font-smoothing: auto`).
 - **Publication-Grade 2D XVG Plotting (`FloatingPlotCard`)**: Decoupled from UI dark mode (`ACS Bold` white default, `Nature Minimal`, `Transparent Ink`, `Dark Talk`), 7 palettes (incl. Okabe-Ito colorblind-safe), paired `reverseX` / `reverseY`, right-click draggable/resizable control card, 600 DPI PNG, true vector SVG, and CSV / LaTeX (`booktabs`) / Word three-line table exports.
-- **Interactive 3D Molecular Viewport**: `Ball & Stick`, **`Licorice (0.16 Å)`**, `Stick`, `Cartoon`, `Sphere`, `Line`; `Front / Side / Top / Reset` views; independent atom labels (off by default, auto contrast ink); solvent toggle, crystal box, and SA Z-cut plane.
-- **Safe MD Pipeline & SA Evaporation**: Defaults strictly to `-maxwarn 0` with `simulation_manifest.json` override audit logging; distinguishes spatial `z_top`/`z_bottom` from GRO record order; automatic `.bak` backup rollback vs. artifact reuse.
-- **Hardened Rust Core, Headless Web Daemon & Official 18-Tool Dual-Engine MCP Server (`gmx-mcp`)**: Native `MdEngineAdapter` (`GROMACS | DynaMol`), `MDP Performance Doctor & GPU AutoTuner` (`sm_120` PTX pre-flight, `tau_p`/`nstcomm` sync tuning, 20 ps micro-benchmarks, `-pinoffset` dual concurrency, `.xtc` CRLF integrity check), Physical Equilibration Gatekeeper, `ecofig.style.v1` 1:1 print-scale 2D plotting (`.xvg` + DynaMol `.csv`), one-click `molnova.scene.v1` 600 DPI 3D handoff, and `gmx-studio-daemon` (`127.0.0.1:18430`) for headless Linux servers.
+- **Zero-OOM 3D Molecular Viewport & Binary `.xtc` Streaming Player**: `Ball & Stick`, **`Licorice (0.16 Å)`**, `Stick`, `Cartoon`, `Sphere`, `Line`; pure-Rust sparse XDR header indexing + 72-byte `GMXF` binary frame streaming + in-place `Float32Array` WebGL coordinate hot-patching, timeline scrubbing, live intra-residue PBC unwrapping, SA Z-cut plane, and 1-click built-in OPV PM6:CF 24-atom + 24-frame `.xtc` demo workspace.
+- **Safe MD Pipeline, Chained PBC & Transactional SA Evaporation**: Defaults strictly to `-maxwarn 0` with `simulation_manifest.json` override audit logging; 1-click 3-step chained PBC pipeline (`whole -> nojump -> center + compact`); directive-safe small-molecule `.itp` topology merger; standalone cross-platform `gmx-studio-sa-delete` binary.
+- **Hardened Rust Core, Shared Cross-Process Job Ledger & Official 20-Tool Dual-Engine MCP Server (`gmx-mcp`)**: Shared persistent `jobs_state` registry across Tauri Desktop, `gmx-studio-daemon` (`127.0.0.1:18430`), and `gmx-mcp`; `MdEngineAdapter` (`GROMACS | DynaMol`), `MDP Performance Doctor & GPU AutoTuner` (`sm_120` PTX pre-flight, `tau_p`/`nstcomm` sync tuning, 20 ps micro-benchmarks, `-pinoffset` dual concurrency), end-to-end `gmx_MMPBSA` & PLUMED execution, `ecofig.style.v1` 2D plotting, and `molnova.scene.v1` 600 DPI 3D handoff.
 
 ## Feature Gallery
 
@@ -67,7 +67,8 @@ python -m unittest discover -s tests -p "test_*.py" -v
 See [docs/VALIDATION.md](docs/VALIDATION.md) for full red-team QA evidence and honest disclosures:
 - Cancelling WSL2/SSH jobs terminates the local wrapper process; detached SLURM/nohup descendants require cluster-side `scancel`.
 - Non-Windows non-BOM GBK logs fall back to lossy UTF-8 (Windows uses native `kernel32!MultiByteToWideChar(936)`).
-- CI currently runs on `windows-latest`; Linux/macOS WebKitGTK runners are not yet tested.
+- Streaming 3D playback natively decodes compressed `.xtc` trajectories via pure-Rust sparse XDR indexing; uncompressed `.trr` velocity/force trajectories should be converted to `.xtc` via the Trajectory PBC panel before timeline streaming.
+- Cross-platform GitHub Actions CI & Release workflows verify and package Windows (`.msi`/`.exe`), Ubuntu Linux (`.deb`/`.AppImage`), and macOS (`aarch64` & `x86_64` `.dmg`) desktop installers plus standalone `gmx-mcp`, `gmx-studio-daemon`, and `gmx-studio-sa-delete` binaries.
 
 ## Documentation & Governance
 

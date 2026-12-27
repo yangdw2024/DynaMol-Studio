@@ -1,7 +1,21 @@
 import React, { useState } from "react";
-import { Boxes, CheckCircle2, Eye, FileCheck2, Play, Terminal } from "lucide-react";
+import {
+  Boxes,
+  CheckCircle2,
+  Eye,
+  FileCheck2,
+  GitMerge,
+  Play,
+  Sparkles,
+  Terminal,
+} from "lucide-react";
 import type { CommandSpec, Language, ValidationResult } from "../types/gromacs";
-import { readFile, validateGro, validateLog } from "../services/tauriBridge";
+import {
+  integrateItpIntoTop,
+  readFile,
+  validateGro,
+  validateLog,
+} from "../services/tauriBridge";
 import { FilePathInput } from "../components/FilePathInput";
 
 interface StructureTabProps {
@@ -9,6 +23,9 @@ interface StructureTabProps {
   workDir: string;
   onExecuteCommands: (cmds: CommandSpec[]) => void;
   onLoadGroPreview: (groPath: string) => void;
+  onOpenEditorFile?: (file: string) => void;
+  onRefreshWorkspace?: () => void;
+  onSeedDemoWorkspace?: () => void;
   onLog: (stream: "stdout" | "stderr" | "system", text: string) => void;
 }
 
@@ -39,10 +56,45 @@ const STRUCTURE_TOOLS: ToolPreset[] = [
   { key: "packmol", label: "Packmol 建盒", defaultIn: "packmol.inp", defaultOut: "packed.pdb", inFlag: "<", outFlag: "", defaultArgs: "", needsOut: false },
 ];
 
+function tokenizeCliArgs(raw: string): string[] {
+  const tokens: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < raw.length && (raw[i + 1] === '"' || raw[i + 1] === "\\")) {
+        current += raw[i + 1];
+        i++;
+      } else if (ch === quote) {
+        quote = null;
+      } else {
+        current += ch;
+      }
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (current.length > 0) {
+        tokens.push(current);
+        current = "";
+      }
+    } else {
+      current += ch;
+    }
+  }
+  if (current.length > 0) {
+    tokens.push(current);
+  }
+  return tokens;
+}
+
 export const StructureTab: React.FC<StructureTabProps> = ({
   workDir,
   onExecuteCommands,
   onLoadGroPreview,
+  onOpenEditorFile,
+  onRefreshWorkspace,
+  onSeedDemoWorkspace,
   onLog,
 }) => {
   const [gmxBin, setGmxBin] = useState("gmx");
@@ -54,6 +106,12 @@ export const StructureTab: React.FC<StructureTabProps> = ({
   const [logFile, setLogFile] = useState("md.log");
   const [valResult, setValResult] = useState<ValidationResult | null>(null);
 
+  // Small-molecule / polymer .itp directive-safe topology merger state
+  const [mergeTopFile, setMergeTopFile] = useState("topol.top");
+  const [mergeItpRel, setMergeItpRel] = useState("chcl3.itp");
+  const [mergeMolName, setMergeMolName] = useState("CHCl3");
+  const [mergeMolCount, setMergeMolCount] = useState(4);
+
   const handleSelectTool = (tool: ToolPreset) => {
     setSelectedTool(tool);
     setInFile(tool.defaultIn);
@@ -63,7 +121,7 @@ export const StructureTab: React.FC<StructureTabProps> = ({
   };
 
   const buildCurrentSpec = (): CommandSpec => {
-    const extraTokens = extraArgs.split(/\s+/).filter(Boolean);
+    const extraTokens = tokenizeCliArgs(extraArgs);
     if (selectedTool.key === "packmol") {
       return {
         program: "packmol",
@@ -74,7 +132,9 @@ export const StructureTab: React.FC<StructureTabProps> = ({
     }
     const args: string[] = [selectedTool.key];
     if (inFile.trim() && selectedTool.inFlag) args.push(selectedTool.inFlag, inFile.trim());
-    if (selectedTool.needsOut && outFile.trim() && selectedTool.outFlag) args.push(selectedTool.outFlag, outFile.trim());
+    if (selectedTool.needsOut && outFile.trim() && selectedTool.outFlag) {
+      args.push(selectedTool.outFlag, outFile.trim());
+    }
     args.push(...extraTokens);
     return {
       program: gmxBin,
@@ -121,6 +181,29 @@ export const StructureTab: React.FC<StructureTabProps> = ({
     }
   };
 
+  const handleMergeItp = async () => {
+    const topClean = mergeTopFile.trim() || "topol.top";
+    const fullTop =
+      /^[a-zA-Z]:[\\/]/.test(topClean) || topClean.startsWith("/")
+        ? topClean
+        : `${workDir.replace(/[\\/]+$/, "")}/${topClean}`;
+    try {
+      await integrateItpIntoTop({
+        topPath: fullTop,
+        itpRelPath: mergeItpRel.trim(),
+        molName: mergeMolName.trim(),
+        molCount: mergeMolCount,
+      });
+      onLog(
+        "system",
+        `已安全将 #include "${mergeItpRel.trim()}" 插入 [ moleculetype ] 之前，并同步 [ molecules ] ${mergeMolName.trim()} = ${mergeMolCount}（含自动 .bak 备份）`
+      );
+      onRefreshWorkspace?.();
+    } catch (err) {
+      onLog("stderr", `合并小分子 ITP 失败: ${err}`);
+    }
+  };
+
   return (
     <div className="gmx-panel p-4 md:p-5 space-y-4">
       <div className="gmx-section space-y-3.5">
@@ -129,12 +212,25 @@ export const StructureTab: React.FC<StructureTabProps> = ({
             <Boxes className="w-4 h-4" style={{ color: "var(--accent)" }} />
             <span>结构、索引与拓扑工具箱 (13 项)</span>
           </div>
-          <input
-            value={gmxBin}
-            onChange={(e) => setGmxBin(e.target.value)}
-            className="gmx-input font-mono h-7 max-w-[340px] text-[11px]"
-            title="GMX 路径"
-          />
+          <div className="flex items-center gap-2">
+            {onSeedDemoWorkspace && (
+              <button
+                type="button"
+                onClick={onSeedDemoWorkspace}
+                className="gmx-btn gmx-btn-sm"
+                title="一键在当前工作区下生成自包含 OPV PM6:CF 24 原子 + 24 帧真实 XTC 轨迹示例盒"
+              >
+                <Sparkles className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+                生成内置 OPV 示例体系
+              </button>
+            )}
+            <input
+              value={gmxBin}
+              onChange={(e) => setGmxBin(e.target.value)}
+              className="gmx-input font-mono h-7 max-w-[260px] text-[11px]"
+              title="GMX 路径"
+            />
+          </div>
         </div>
 
         <div className="gmx-grid-4">
@@ -211,6 +307,64 @@ export const StructureTab: React.FC<StructureTabProps> = ({
             <FileCheck2 className="w-3.5 h-3.5" style={{ color: "var(--ok)" }} />
             校验 GRO 结构
           </button>
+        </div>
+      </div>
+
+      {/* Directive-Safe External Ligand / Polymer .itp Merger */}
+      <div className="gmx-section space-y-3">
+        <div className="font-semibold text-sm flex items-center gap-2">
+          <GitMerge className="w-4 h-4" style={{ color: "var(--accent)" }} />
+          <span>外部小分子 / OPV 聚合物 .itp 安全并入 .top (Sobtop / ACPYPE / OpenFF / CGenFF)</span>
+        </div>
+        <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+          自动将 <code>#include &quot;...itp&quot;</code> 插入首个 <code>[ moleculetype ]</code> 指令之前，彻底杜绝手工粘贴位置错误引发的{" "}
+          <code>Invalid order for directive atomtypes</code>，并同步更新末尾 <code>[ molecules ]</code> 数量。
+        </div>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5 items-end">
+          <FilePathInput label="目标主拓扑 (.top)" value={mergeTopFile} onChange={setMergeTopFile} extensions={["top"]} workDir={workDir} />
+          <label className="space-y-1">
+            <span className="gmx-label">相对 ITP 路径</span>
+            <input
+              value={mergeItpRel}
+              onChange={(e) => setMergeItpRel(e.target.value)}
+              placeholder="如 ligands/y6_resp.itp"
+              className="gmx-input font-mono"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="gmx-label">[ moleculetype ] 名称</span>
+            <input
+              value={mergeMolName}
+              onChange={(e) => setMergeMolName(e.target.value)}
+              placeholder="如 Y6"
+              className="gmx-input font-mono"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="gmx-label">[ molecules ] 分子数</span>
+            <input
+              type="number"
+              min={1}
+              value={mergeMolCount}
+              onChange={(e) => setMergeMolCount(Math.max(1, Number(e.target.value)))}
+              className="gmx-input font-mono"
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" onClick={handleMergeItp} className="gmx-btn gmx-btn-primary">
+            <GitMerge className="w-3.5 h-3.5" />
+            安全合并 ITP 至主拓扑 (.bak 保护)
+          </button>
+          {onOpenEditorFile && (
+            <button
+              type="button"
+              onClick={() => onOpenEditorFile(mergeTopFile.trim() || "topol.top")}
+              className="gmx-btn"
+            >
+              在编辑器核查 {mergeTopFile || "topol.top"}
+            </button>
+          )}
         </div>
       </div>
 

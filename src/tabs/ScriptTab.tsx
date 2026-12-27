@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Play,
   RotateCcw,
+  Save,
   Sparkles,
 } from "lucide-react";
 import type { CommandSpec, ExecutionTarget, Language } from "../types/gromacs";
@@ -14,41 +15,103 @@ import {
   ScriptType,
   TEMPLATE_LIST,
 } from "../services/scriptTemplates";
-import { pickFile, readFile } from "../services/tauriBridge";
+import { pickFile, probeEnvironment, readFile, writeFile } from "../services/tauriBridge";
 
 interface ScriptTabProps {
   lang: Language;
+  workDir?: string;
   target: ExecutionTarget;
   dryRunCommands: CommandSpec[];
   onExecuteCommands: (cmds: CommandSpec[]) => void;
+  onRefreshWorkspace?: () => void;
   onLog: (stream: "stdout" | "stderr" | "system", text: string) => void;
 }
 
 export const ScriptTab: React.FC<ScriptTabProps> = ({
   lang,
+  workDir = ".",
   target,
   dryRunCommands,
   onExecuteCommands,
+  onRefreshWorkspace,
   onLog,
 }) => {
-  const [scriptType, setScriptType] = useState<ScriptType>("Shell 命令");
-  const [scriptText, setScriptText] = useState<string>(() =>
-    getScriptTemplate("Shell 命令", "full_md", "gmx")
+  const [hostIsWindows, setHostIsWindows] = useState<boolean>(() =>
+    typeof navigator !== "undefined" && /win/i.test(navigator.userAgent)
+  );
+  const defaultTypeForTarget = (t: ExecutionTarget, winHost: boolean): ScriptType =>
+    t.type === "Local" && winHost ? "PowerShell (.ps1)" : "Shell 命令";
+
+  const [scriptType, setScriptType] = useState<ScriptType>(() =>
+    defaultTypeForTarget(target, typeof navigator !== "undefined" && /win/i.test(navigator.userAgent))
   );
   const [activeTemplate, setActiveTemplate] = useState<string>("full_md");
+  const [scriptText, setScriptText] = useState<string>(() =>
+    getScriptTemplate(
+      defaultTypeForTarget(target, typeof navigator !== "undefined" && /win/i.test(navigator.userAgent)),
+      "full_md",
+      "gmx"
+    )
+  );
+
+  useEffect(() => {
+    probeEnvironment()
+      .then((env) => {
+        const isWin = env.os.toLowerCase().includes("windows");
+        setHostIsWindows(isWin);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const nextType = defaultTypeForTarget(target, hostIsWindows);
+    setScriptType(nextType);
+    if (dryRunCommands.length === 0 && activeTemplate) {
+      setScriptText(getScriptTemplate(nextType, activeTemplate, "gmx"));
+    }
+  }, [target.type, hostIsWindows]);
 
   useEffect(() => {
     if (dryRunCommands.length > 0) {
       const isPs = scriptType.includes("PowerShell");
-      const lines = dryRunCommands.map(
-        (c) =>
-          `# ${c.description}\n` +
-          (isPs ? `& $GMX ${c.args.join(" ")}` : `\${GMX} ${c.args.join(" ")}`)
-      );
-      setScriptText(
-        `# 从工作流导出的 Dry-Run 批处理脚本 (${dryRunCommands.length} 步)\n\n` +
-          lines.join("\n\n")
-      );
+      const isBat = scriptType.includes("Batch");
+      const quoteArg = (arg: string) => {
+        if (!/[\s"'|&<>()$`]/.test(arg)) return arg;
+        if (isPs) return `'${arg.replace(/'/g, "''")}'`;
+        if (isBat) return `"${arg.replace(/"/g, '""')}"`;
+        return `'${arg.replace(/'/g, `'\\''`)}'`;
+      };
+      const lines = dryRunCommands.map((c) => {
+        const envEntries: Array<[string, string]> = Array.isArray(c.env)
+          ? c.env
+          : c.env
+          ? Object.entries(c.env as Record<string, string>)
+          : [];
+        const envPrefix = envEntries
+          .map(([k, v]) =>
+            isPs
+              ? `$env:${k} = '${v.replace(/'/g, "''")}'\n`
+              : isBat
+              ? `set "${k}=${v}"\n`
+              : `${k}='${v.replace(/'/g, `'\\''`)}' `
+          )
+          .join("");
+        const progStr = quoteArg(c.program || "gmx");
+        const argsStr = c.args.map(quoteArg).join(" ");
+        const cleanStdin = c.stdin ? c.stdin.replace(/\r?\n$/, "") : "";
+        const cmdLine = isPs
+          ? `${cleanStdin ? `'${cleanStdin.replace(/'/g, "''")}' | ` : ""}& ${progStr} ${argsStr}`.trim()
+          : isBat
+          ? `${cleanStdin ? `echo ${cleanStdin}| ` : ""}${progStr} ${argsStr}`.trim()
+          : `${cleanStdin ? `printf '%s\\n' '${cleanStdin.replace(/'/g, `'\\''`)}' | ` : ""}${envPrefix}${progStr} ${argsStr}`.trim();
+        return isPs || isBat
+          ? `${isBat ? `REM ${c.description}` : `# ${c.description}`}\n${envPrefix}${cmdLine}`
+          : `# ${c.description}\n${cmdLine}`;
+      });
+      const hdr = isBat
+        ? `@echo off\nREM 从工作流导出的 Dry-Run 批处理脚本 (${dryRunCommands.length} 步)\n\n`
+        : `# 从工作流导出的 Dry-Run 批处理脚本 (${dryRunCommands.length} 步)\n\n`;
+      setScriptText(hdr + lines.join("\n\n"));
     }
   }, [dryRunCommands, scriptType]);
 
@@ -66,8 +129,23 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
     }
   };
 
+  const currentExt = () =>
+    scriptType.includes("PowerShell")
+      ? "ps1"
+      : scriptType.includes("Batch")
+      ? "bat"
+      : "sh";
+
+  const normalizedContent = () => {
+    const isBat = scriptType.includes("Batch");
+    return isBat
+      ? scriptText.replace(/\r?\n/g, "\r\n")
+      : scriptText.replace(/\r\n/g, "\n");
+  };
+
   const handleLoadFile = async () => {
     const path = await pickFile({
+      initialPath: workDir,
       filterName: "脚本文件",
       extensions: ["sh", "ps1", "bat", "txt"],
     });
@@ -85,35 +163,51 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
     }
   };
 
+  const handleWriteToWorkspace = async () => {
+    const ext = currentExt();
+    const fname = `gmx_${activeTemplate || "workflow"}.${ext}`;
+    const fullPath = `${workDir.replace(/[/\\]+$/, "")}/${fname}`;
+    try {
+      await writeFile(fullPath, normalizedContent());
+      onLog("system", `脚本已写入工作区（含自动 .bak 备份保护）: ${fullPath}`);
+      onRefreshWorkspace?.();
+    } catch (err) {
+      onLog("stderr", `写入工作区脚本失败: ${err}`);
+    }
+  };
+
   const handleSaveFile = () => {
-    const isBat = scriptType.includes("Batch");
-    const ext = scriptType.includes("PowerShell")
-      ? "ps1"
-      : isBat
-      ? "bat"
-      : "sh";
-    // Windows .bat uses CRLF line endings per cross-platform playbook
-    const normalized = isBat
-      ? scriptText.replace(/\r?\n/g, "\r\n")
-      : scriptText.replace(/\r\n/g, "\n");
-    const blob = new Blob([normalized], { type: "text/plain;charset=utf-8" });
+    const ext = currentExt();
+    const blob = new Blob([normalizedContent()], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `gmx_workflow.${ext}`;
+    a.download = `gmx_${activeTemplate || "workflow"}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
-    onLog("system", `脚本已保存为 gmx_workflow.${ext}`);
+    onLog("system", `脚本已导出为 gmx_${activeTemplate || "workflow"}.${ext}`);
   };
 
-  const handleRunScript = () => {
+  const handleRunScript = async () => {
     const isPs = scriptType.includes("PowerShell");
     const isBat = scriptType.includes("Batch");
+    if (target.type !== "Local" && (isPs || isBat)) {
+      onLog("stderr", "WSL2 / Linux SSH 远程通道仅支持执行 Bash (.sh) 脚本，请先切换脚本类型为 Shell 命令。");
+      return;
+    }
+    const ext = currentExt();
+    const fname = `gmx_run_${activeTemplate || "custom"}.${ext}`;
+    const fullPath = `${workDir.replace(/[/\\]+$/, "")}/${fname}`;
+    try {
+      await writeFile(fullPath, normalizedContent());
+    } catch {
+      /* fallback to inline script execution when running in read-only or remote mode */
+    }
     const program = isPs ? "powershell" : isBat ? "cmd" : "bash";
     const args = isPs
       ? ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", scriptText]
       : isBat
-      ? ["/C", scriptText]
+      ? ["/C", fname]
       : ["-c", scriptText];
 
     onExecuteCommands([
@@ -121,14 +215,13 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
         program,
         args,
         stdin: null,
-        description: `自定义脚本执行 (${scriptType})`,
+        description: `脚本流程执行 (${activeTemplate || "custom"} · ${scriptType})`,
       },
     ]);
   };
 
   return (
     <div className="space-y-3.5 text-xs">
-      {/* Top Controls Toolbar */}
       <div className="gmx-section flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <span className="font-medium" style={{ color: "var(--text-secondary)" }}>
@@ -139,8 +232,8 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
             onChange={(e) => handleTypeChange(e.target.value as ScriptType)}
             className="gmx-select gmx-select-inline font-mono"
           >
-            <option value="Shell 命令">Shell 命令 (Linux / WSL2)</option>
             <option value="PowerShell (.ps1)">PowerShell (.ps1)</option>
+            <option value="Shell 命令">Shell 命令 (Linux / WSL2)</option>
             <option value="Batch (.bat)">Batch (.bat)</option>
           </select>
         </div>
@@ -151,9 +244,14 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
             <span>{lang === "zh" ? "加载脚本" : "Load"}</span>
           </button>
 
+          <button type="button" onClick={handleWriteToWorkspace} className="gmx-btn gmx-btn-sm">
+            <Save className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+            <span>{lang === "zh" ? "写入工作区" : "Write to Workspace"}</span>
+          </button>
+
           <button type="button" onClick={handleSaveFile} className="gmx-btn gmx-btn-sm">
             <Download className="w-3.5 h-3.5" style={{ color: "var(--ok)" }} />
-            <span>{lang === "zh" ? "保存脚本" : "Save"}</span>
+            <span>{lang === "zh" ? "导出下载" : "Export"}</span>
           </button>
 
           <button
@@ -176,14 +274,13 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
         </div>
       </div>
 
-      {/* 14 Built-in Scientific Workflow Templates */}
       <div className="gmx-section space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
           <span className="flex items-center gap-1.5" style={{ color: "var(--accent)" }}>
             <Sparkles className="w-3.5 h-3.5" />
             {lang === "zh"
-              ? "内置 14 套标准与科研流程模板 (点击即时载入编辑器)"
-              : "14 Standard & Scientific Workflow Templates"}
+              ? "内置 14 套全平台真实科研流程模板 (PS1 / Bash / Bat 零占位回退)"
+              : "14 Cross-Platform Scientific Workflow Templates"}
           </span>
           <span className="font-mono" style={{ color: "var(--text-muted)" }}>
             {target.type === "Local" ? "Local Host" : target.type}
@@ -216,7 +313,6 @@ export const ScriptTab: React.FC<ScriptTabProps> = ({
         </div>
       </div>
 
-      {/* Script Editor Area */}
       <div
         className="rounded-xl overflow-hidden flex flex-col"
         style={{

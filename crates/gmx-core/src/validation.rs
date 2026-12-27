@@ -597,6 +597,12 @@ pub struct Structure3DData {
     pub z_max: f32,
     pub residue_counts: Vec<(String, usize)>,
     pub pdb_data: String,
+    #[serde(default)]
+    pub kept_atom_indices: Vec<u32>,
+    #[serde(default)]
+    pub solute_atom_indices: Vec<u32>,
+    #[serde(default)]
+    pub residue_spans: Vec<[u32; 2]>,
 }
 
 fn infer_element(atom_name: &str, res_name: &str) -> &'static str {
@@ -642,7 +648,7 @@ fn infer_element(atom_name: &str, res_name: &str) -> &'static str {
     }
 }
 
-fn is_solvent_res(res_name: &str) -> bool {
+pub(crate) fn is_solvent_res(res_name: &str) -> bool {
     matches!(
         res_name.trim().to_ascii_uppercase().as_str(),
         "SOL" | "HOH" | "WAT" | "TIP3" | "TIP3P" | "TIP4" | "SPC" | "SPCE"
@@ -676,16 +682,35 @@ pub fn load_structure_for_3d(
         let mut res_map: std::collections::BTreeMap<String, usize> =
             std::collections::BTreeMap::new();
         let mut title = file_name.clone();
+        let mut kept_atom_indices = Vec::new();
+        let mut solute_atom_indices = Vec::new();
+        let mut residue_spans: Vec<[u32; 2]> = Vec::new();
+        let mut current_res_key = String::new();
+        let mut span_start = 0u32;
+
         for line in content.lines() {
             if line.starts_with("TITLE") && line.len() > 6 {
                 title = line[6..].trim().to_string();
             } else if line.starts_with("ATOM  ") || line.starts_with("HETATM") {
+                let idx_u32 = total_atoms as u32;
                 total_atoms += 1;
+                kept_atom_indices.push(idx_u32);
                 let res = line.get(17..20).unwrap_or("UNK").trim().to_string();
+                let res_seq = line.get(21..26).unwrap_or("").trim();
+                let res_key = format!("{res}:{res_seq}");
+                if current_res_key.is_empty() {
+                    current_res_key = res_key;
+                    span_start = idx_u32;
+                } else if res_key != current_res_key {
+                    residue_spans.push([span_start, idx_u32]);
+                    current_res_key = res_key;
+                    span_start = idx_u32;
+                }
                 *res_map.entry(res.clone()).or_insert(0) += 1;
                 if is_solvent_res(&res) {
                     solvent_atoms += 1;
                 } else {
+                    solute_atom_indices.push(solute_atoms as u32);
                     solute_atoms += 1;
                 }
                 if let Some(z) = line.get(46..54).and_then(|s| s.trim().parse::<f32>().ok()) {
@@ -698,6 +723,9 @@ pub fn load_structure_for_3d(
                     }
                 }
             }
+        }
+        if total_atoms > 0 {
+            residue_spans.push([span_start, total_atoms as u32]);
         }
         if !z_min.is_finite() {
             z_min = 0.0;
@@ -718,6 +746,9 @@ pub fn load_structure_for_3d(
             z_max,
             residue_counts,
             pdb_data: content,
+            kept_atom_indices,
+            solute_atom_indices,
+            residue_spans,
         });
     }
 
@@ -801,6 +832,11 @@ pub fn load_structure_for_3d(
     let mut solvent_res_seen = 0usize;
     let mut last_solvent_resnum: i32 = -1;
     let mut keep_current_solvent_res = true;
+    let mut kept_atom_indices: Vec<u32> = Vec::new();
+    let mut solute_atom_indices: Vec<u32> = Vec::new();
+    let mut residue_spans: Vec<[u32; 2]> = Vec::new();
+    let mut last_kept_res_key = String::new();
+    let mut span_start = 0u32;
 
     for (idx, line) in lines[2..2 + total_atoms].iter().enumerate() {
         if line.len() < 44 {
@@ -847,12 +883,26 @@ pub fn load_structure_for_3d(
             }
         } else {
             let keep = solute_seen.is_multiple_of(solute_step);
+            if keep {
+                solute_atom_indices.push(solute_seen as u32);
+            }
             solute_seen += 1;
             if !keep {
                 continue;
             }
         }
 
+        let cur_shown = shown_atoms as u32;
+        let res_key = format!("{res_num}:{res_name}");
+        if last_kept_res_key.is_empty() {
+            last_kept_res_key = res_key;
+            span_start = cur_shown;
+        } else if res_key != last_kept_res_key {
+            residue_spans.push([span_start, cur_shown]);
+            last_kept_res_key = res_key;
+            span_start = cur_shown;
+        }
+        kept_atom_indices.push(idx as u32);
         shown_atoms += 1;
         let serial = ((idx + 1) % 100000) as u32;
         let res_seq = (res_num.abs() % 10000) as u32;
@@ -879,6 +929,9 @@ pub fn load_structure_for_3d(
     }
     pdb_out.push_str("END\n");
 
+    if shown_atoms > 0 {
+        residue_spans.push([span_start, shown_atoms as u32]);
+    }
     if !z_min.is_finite() {
         z_min = 0.0;
         z_max = 0.0;
@@ -899,6 +952,9 @@ pub fn load_structure_for_3d(
         z_max,
         residue_counts,
         pdb_data: pdb_out,
+        kept_atom_indices,
+        solute_atom_indices,
+        residue_spans,
     })
 }
 

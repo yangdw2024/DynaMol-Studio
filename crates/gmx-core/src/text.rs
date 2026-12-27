@@ -203,11 +203,28 @@ pub fn validate_engine_executable_path(
     let allowed = match kind.as_str() {
         "dynamol" => matches!(base.as_str(), "dynamol" | "dynamol.exe"),
         "molnova" => matches!(base.as_str(), "molnova" | "molnova.exe"),
+        "packmol" => matches!(base.as_str(), "packmol" | "packmol.exe"),
+        "mmpbsa" => matches!(base.as_str(), "gmx_mmpbsa" | "gmx_mmpbsa.exe"),
+        "sa_delete" => matches!(
+            base.as_str(),
+            "gmx-studio-sa-delete" | "gmx-studio-sa-delete.exe"
+        ),
+        "shell" => matches!(
+            base.as_str(),
+            "powershell"
+                | "powershell.exe"
+                | "pwsh"
+                | "pwsh.exe"
+                | "bash"
+                | "sh"
+                | "cmd"
+                | "cmd.exe"
+        ),
         _ => false,
     };
     if !allowed {
         return Err(CoreError::Validation(format!(
-            "外部引擎路径文件名不在白名单内: {base}（{engine} 仅允许同名二进制可执行文件）"
+            "外部引擎路径文件名不在白名单内: {base}（{engine} 仅允许白名单科学工具可执行文件）"
         )));
     }
     if let Some(dir) = forbidden_dir {
@@ -222,6 +239,43 @@ pub fn validate_engine_executable_path(
         }
     }
     Ok(())
+}
+
+/// Dispatch allowlist validation for any `CommandSpec.program` submitted by Desktop UI or Headless Daemon.
+pub fn validate_studio_job_program(
+    exe_path: &str,
+    forbidden_dir: Option<&Path>,
+    allow_shell: bool,
+) -> Result<(), CoreError> {
+    let base = Path::new(exe_path.trim())
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let kind = if base.starts_with("dynamol") {
+        "dynamol"
+    } else if base.starts_with("molnova") {
+        "molnova"
+    } else if base.starts_with("packmol") {
+        "packmol"
+    } else if base.starts_with("gmx_mmpbsa") {
+        "mmpbsa"
+    } else if base.starts_with("gmx-studio-sa-delete") {
+        "sa_delete"
+    } else if matches!(
+        base.as_str(),
+        "powershell" | "powershell.exe" | "pwsh" | "pwsh.exe" | "bash" | "sh" | "cmd" | "cmd.exe"
+    ) {
+        if !allow_shell {
+            return Err(CoreError::Validation(
+                "安全拦截：无头服务默认禁用通用 Shell 解释器执行，仅放行白名单科学计算引擎（受信任环境如需启用脚本直跑，请显式传入 --allow-shell-scripts）".into(),
+            ));
+        }
+        "shell"
+    } else {
+        "gromacs"
+    };
+    validate_engine_executable_path(kind, exe_path, forbidden_dir)
 }
 
 /// Read a text file with a strict byte cap and BOM-aware decoding.
@@ -475,5 +529,16 @@ mod tests {
         assert!(truncated);
         assert!(tail.contains("Finished mdrun on rank 0"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gates_shell_interpreters_unless_explicitly_allowed() {
+        assert!(validate_studio_job_program("gmx", None, false).is_ok());
+        assert!(validate_studio_job_program("gmx-studio-sa-delete", None, false).is_ok());
+        assert!(validate_studio_job_program("powershell", None, false).is_err());
+        assert!(validate_studio_job_program("bash", None, false).is_err());
+        assert!(validate_studio_job_program("cmd.exe", None, false).is_err());
+        assert!(validate_studio_job_program("powershell", None, true).is_ok());
+        assert!(validate_studio_job_program("bash", None, true).is_ok());
     }
 }

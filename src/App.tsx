@@ -30,6 +30,7 @@ import {
   Plus,
   RefreshCw,
   Server,
+  Sparkles,
   Terminal,
 } from "lucide-react";
 import type {
@@ -44,9 +45,11 @@ import type {
 import {
   cancelJob,
   getJobStatus,
+  hasNativeBackend,
   inspectWorkspace,
   isTauriRuntime,
   recordMaxwarnOverride,
+  seedDemoWorkspace,
   submitJob,
   type JobSnapshot,
 } from "./services/tauriBridge";
@@ -133,11 +136,13 @@ interface StudioContextValue {
   activeStructureFile: string;
   activeEditorFile: string;
   activeXvgRequest: { file: string; nonce: number } | null;
+  dryRunCommands: CommandSpec[];
   setActiveStructureFile: (f: string) => void;
   setActiveEditorFile: (f: string) => void;
   appendLog: (stream: "stdout" | "stderr" | "system", text: string) => void;
   clearLogs: () => void;
   refreshWorkspace: () => Promise<void>;
+  handleSeedDemoWorkspace: () => Promise<void>;
   handlePickFolder: () => Promise<void>;
   handleDryRun: (cmds: CommandSpec[]) => void;
   handleExecuteCommands: (cmds: CommandSpec[]) => Promise<void>;
@@ -311,6 +316,7 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
         activeStructureFile={s.activeStructureFile}
         theme={s.theme}
         onChangeFile={s.setActiveStructureFile}
+        onSeedDemoWorkspace={s.handleSeedDemoWorkspace}
         onLog={s.appendLog}
       />
     );
@@ -359,6 +365,9 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
         workDir={s.workDir}
         onExecuteCommands={s.handleExecuteCommands}
         onLoadGroPreview={s.openStructureIn3D}
+        onOpenEditorFile={s.openFileInEditor}
+        onRefreshWorkspace={s.refreshWorkspace}
+        onSeedDemoWorkspace={s.handleSeedDemoWorkspace}
         onLog={s.appendLog}
       />
     );
@@ -370,6 +379,8 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
         lang={s.lang}
         workDir={s.workDir}
         onExecuteCommands={s.handleExecuteCommands}
+        onOpenViewer3D={() => s.openOrFocusPanel("viewer3d")}
+        onLog={s.appendLog}
       />
     );
   },
@@ -389,7 +400,15 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
     const s = useStudio();
     return (
       <div className="gmx-panel p-4">
-        <AdvancedSamplingTab lang={s.lang} onLog={s.appendLog} />
+        <AdvancedSamplingTab
+          lang={s.lang}
+          workDir={s.workDir}
+          overview={s.overview}
+          onExecuteCommands={s.handleExecuteCommands}
+          onOpenEditorFile={s.openFileInEditor}
+          onRefreshWorkspace={s.refreshWorkspace}
+          onLog={s.appendLog}
+        />
       </div>
     );
   },
@@ -397,7 +416,15 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
     const s = useStudio();
     return (
       <div className="gmx-panel p-4">
-        <MmpbsaTab lang={s.lang} onLog={s.appendLog} />
+        <MmpbsaTab
+          lang={s.lang}
+          workDir={s.workDir}
+          overview={s.overview}
+          onExecuteCommands={s.handleExecuteCommands}
+          onOpenEditorFile={s.openFileInEditor}
+          onRefreshWorkspace={s.refreshWorkspace}
+          onLog={s.appendLog}
+        />
       </div>
     );
   },
@@ -407,9 +434,11 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
       <div className="gmx-panel p-4">
         <ScriptTab
           lang={s.lang}
+          workDir={s.workDir}
           target={s.target}
-          dryRunCommands={[]}
+          dryRunCommands={s.dryRunCommands}
           onLog={s.appendLog}
+          onRefreshWorkspace={s.refreshWorkspace}
           onExecuteCommands={s.handleExecuteCommands}
         />
       </div>
@@ -533,6 +562,7 @@ export const App: React.FC = () => {
     file: string;
     nonce: number;
   } | null>(null);
+  const [dryRunCommands, setDryRunCommands] = useState<CommandSpec[]>([]);
 
   const [panelMenuOpen, setPanelMenuOpen] = useState(false);
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
@@ -597,9 +627,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Poll active Tauri job
+  const [nativeReady, setNativeReady] = useState<boolean>(() => isTauriRuntime());
+
   useEffect(() => {
-    if (!jobId || !isTauriRuntime()) return;
+    hasNativeBackend()
+      .then(setNativeReady)
+      .catch(() => setNativeReady(isTauriRuntime()));
+  }, []);
+
+  // Poll active Tauri or Headless Daemon job
+  useEffect(() => {
+    if (!jobId || !nativeReady) return;
     let alive = true;
     let seenSeq = 0;
 
@@ -738,8 +776,9 @@ export const App: React.FC = () => {
 
   const handleDryRun = useCallback(
     (cmds: CommandSpec[]) => {
+      setDryRunCommands(cmds);
       openOrFocusPanel("terminal");
-      appendLog("system", `=== Dry-Run 预览 (${cmds.length} 步) ===`);
+      appendLog("system", `=== Dry-Run 预览 (${cmds.length} 步，已同步至「脚本与 SLURM」面板) ===`);
       cmds.forEach((c, idx) => {
         appendLog(
           "stdout",
@@ -750,12 +789,31 @@ export const App: React.FC = () => {
     [appendLog, openOrFocusPanel]
   );
 
+  const handleSeedDemoWorkspace = useCallback(async () => {
+    try {
+      const demo = await seedDemoWorkspace(workDir);
+      setWorkDir(demo.demo_dir);
+      setActiveStructureFile(demo.structure_gro);
+      setActiveEditorFile("md.mdp");
+      const ov = await inspectWorkspace(demo.demo_dir);
+      setOverview(ov);
+      openOrFocusPanel("viewer3d");
+      appendLog(
+        "system",
+        `已生成并载入内置 OPV PM6:CF 示例体系 (${demo.demo_dir} · 含 24 帧 3DF 压缩 .xtc / .gro / .top / .itp / .xvg / MM-PBSA)`
+      );
+    } catch (err) {
+      appendLog("stderr", `生成内置示例体系失败: ${err}`);
+    }
+  }, [workDir, openOrFocusPanel, appendLog]);
+
   const handleExecuteCommands = useCallback(
     async (cmds: CommandSpec[]) => {
       if (cmds.length === 0) return;
       openOrFocusPanel("terminal");
-      if (!isTauriRuntime()) {
-        appendLog("stderr", "当前为浏览器预览模式，无法直接拉起本机进程；请在 Tauri 桌面端执行计算。");
+      const okBackend = await hasNativeBackend();
+      if (!okBackend) {
+        appendLog("stderr", "当前为纯浏览器静态预览模式，无法直接拉起本机进程；请在 Tauri 桌面端或 gmx-studio-daemon 下执行计算。");
         handleDryRun(cmds);
         return;
       }
@@ -840,11 +898,13 @@ export const App: React.FC = () => {
     activeStructureFile,
     activeEditorFile,
     activeXvgRequest,
+    dryRunCommands,
     setActiveStructureFile,
     setActiveEditorFile,
     appendLog,
     clearLogs: () => setLogs([]),
     refreshWorkspace,
+    handleSeedDemoWorkspace,
     handlePickFolder,
     handleDryRun,
     handleExecuteCommands,
@@ -908,6 +968,15 @@ export const App: React.FC = () => {
               className="gmx-btn gmx-btn-sm px-2 shrink-0"
             >
               <RefreshCw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleSeedDemoWorkspace}
+              title="一键生成并打开内置 OPV PM6:CF 24 原子 + 24 帧真实 .xtc 示例工作区"
+              className="gmx-btn gmx-btn-sm shrink-0 hidden sm:inline-flex"
+            >
+              <Sparkles className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+              <span>示例体系</span>
             </button>
           </div>
 
