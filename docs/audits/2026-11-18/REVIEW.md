@@ -32,7 +32,7 @@
 
 ### P1-5：脚本模板的名称与实际脚本不符
 
-`src/services/scriptTemplates.ts:10-27` 列出 14 个模板，但 Shell 分支只有 EM、完整 MD 的专门实现，其余均落入通用 `${key}.mdp` + grompp/mdrun (`231-267`)；Batch 全部使用同一通用模板 (`270-278`)。例如选择“RDF 分析”或“ClFFCl SA蒸发”的 Shell/Batch 模板不会执行相应分析/蒸发流程。PowerShell SA 模板调用未在本仓库提供的 `gmx-studio-sa-delete` (`111-143`)，并直接覆盖工作文件。应按语言逐模板实现与测试，缺失的语言版本禁用；SA 删除应通过受控后端接口。
+`src/services/scriptTemplates.ts:10-27` 列出 14 个模板，但 Shell 分支只有 EM、完整 MD 的专门实现，其余均落入通用 `${key}.mdp` + grompp/mdrun (`231-267`)；Batch 全部使用同一通用模板 (`270-278`)。例如选择“RDF 分析”或“NFA-A SA蒸发”的 Shell/Batch 模板不会执行相应分析/蒸发流程。PowerShell SA 模板调用未在本仓库提供的 `gmx-studio-sa-delete` (`111-143`)，并直接覆盖工作文件。应按语言逐模板实现与测试，缺失的语言版本禁用；SA 删除应通过受控后端接口。
 
 ### P1-6：脚本“加载”和“管理自定义模板”未实现
 

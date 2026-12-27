@@ -1053,7 +1053,7 @@ export const MdPipelineTab: React.FC<MdPipelineTabProps> = ({
               {useExistingTop ? (
                 <div className="gmx-section space-y-3">
                   <div className="text-xs font-medium" style={{ color: "var(--accent)" }}>
-                    已启用拓扑复用模式（支持有机体系如 FClFCl / 小分子复合物）
+                    已启用拓扑复用模式（支持有机体系如 NFA-C / 小分子复合物）
                   </div>
                   <div className="gmx-grid-2">
                     <FilePathInput label="已有结构文件 (.gro)" value={existingGro} onChange={setExistingGro} extensions={["gro"]} workDir={workDir} existingFiles={overview?.gro_files} />

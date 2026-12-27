@@ -20,10 +20,10 @@ export const TEMPLATE_LIST: TemplateMeta[] = [
   { key: "sasa", nameZh: "SASA分析", nameEn: "SASA Analysis", category: "analysis" },
   { key: "pca", nameZh: "PCA分析", nameEn: "PCA Analysis", category: "analysis" },
 
-  { key: "clffcl_em_npt", nameZh: "ClFFCl EM+NPT", nameEn: "ClFFCl EM+NPT", category: "advanced" },
-  { key: "clffcl_sa", nameZh: "ClFFCl SA蒸发", nameEn: "ClFFCl SA Evaporation", category: "advanced" },
-  { key: "clffcl_md1", nameZh: "ClFFCl MD-1", nameEn: "ClFFCl MD-1", category: "advanced" },
-  { key: "clffcl_evapdio", nameZh: "ClFFCl evapDIO", nameEn: "ClFFCl evapDIO", category: "advanced" },
+  { key: "nfa_a_em_npt", nameZh: "NFA-A EM+NPT", nameEn: "NFA-A EM+NPT", category: "advanced" },
+  { key: "nfa_a_sa", nameZh: "NFA-A SA蒸发", nameEn: "NFA-A SA Evaporation", category: "advanced" },
+  { key: "nfa_a_md1", nameZh: "NFA-A MD-1", nameEn: "NFA-A MD-1", category: "advanced" },
+  { key: "nfa_a_evapdio", nameZh: "NFA-A evapDIO", nameEn: "NFA-A evapDIO", category: "advanced" },
 ];
 
 export function getScriptTemplate(scriptType: ScriptType, key: string, gmxBin = "gmx"): string {
@@ -130,31 +130,31 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Output "4 4" | & $GMX anaeig -s md.tpr -f md.xtc -v eigenvectors.trr -proj proj_pc12.xvg -2d 2dproj_pc12.xvg -first 1 -last 2
 Write-Host "PCA 协方差矩阵与二维投影计算完成!" -ForegroundColor Green
 `;
-      case "clffcl_em_npt":
-        return `# OPV ClFFCl 共混膜 EM-1 -> EM-2 -> NPT-1 -> NPT-2 模板 (PowerShell)\n${hdr}
-& $GMX grompp -f ydw-em_01.mdp -c ydw-PM6-ClFFCl.pdb -p p4PM6-ClFFCl-mix.top -o ClFFCl_em1.tpr -maxwarn 0
+      case "nfa_a_em_npt":
+        return `# OPV NFA-A 共混膜 EM-1 -> EM-2 -> NPT-1 -> NPT-2 模板 (PowerShell)\n${hdr}
+& $GMX grompp -f ydw-em_01.mdp -c ydw-PM6-NFA-A.pdb -p p4PM6-NFA-A-mix.top -o NFA-A_em1.tpr -maxwarn 0
 if ($LASTEXITCODE -ne 0) { exit 1 }
-& $GMX mdrun -v -deffnm ClFFCl_em1 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
+& $GMX mdrun -v -deffnm NFA-A_em1 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
 
-& $GMX grompp -f ydw-em_02.mdp -c ClFFCl_em1.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_em2.tpr -maxwarn 0
+& $GMX grompp -f ydw-em_02.mdp -c NFA-A_em1.gro -p p4PM6-NFA-A-mix.top -o NFA-A_em2.tpr -maxwarn 0
 if ($LASTEXITCODE -ne 0) { exit 1 }
-& $GMX mdrun -v -deffnm ClFFCl_em2 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
+& $GMX mdrun -v -deffnm NFA-A_em2 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
 
-& $GMX grompp -f ydw-npt_01.mdp -c ClFFCl_em2.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_npt1.tpr -maxwarn 0
+& $GMX grompp -f ydw-npt_01.mdp -c NFA-A_em2.gro -p p4PM6-NFA-A-mix.top -o NFA-A_npt1.tpr -maxwarn 0
 if ($LASTEXITCODE -ne 0) { exit 1 }
-& $GMX mdrun -v -deffnm ClFFCl_npt1 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
+& $GMX mdrun -v -deffnm NFA-A_npt1 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
 
-& $GMX grompp -f ydw-npt_02.mdp -c ClFFCl_npt1.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_npt2.tpr -maxwarn 0
+& $GMX grompp -f ydw-npt_02.mdp -c NFA-A_npt1.gro -p p4PM6-NFA-A-mix.top -o NFA-A_npt2.tpr -maxwarn 0
 if ($LASTEXITCODE -ne 0) { exit 1 }
-& $GMX mdrun -v -deffnm ClFFCl_npt2 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
-Write-Host "ClFFCl EM+NPT 平衡全部完成!" -ForegroundColor Green
+& $GMX mdrun -v -deffnm NFA-A_npt2 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
+Write-Host "NFA-A EM+NPT 平衡全部完成!" -ForegroundColor Green
 `;
-      case "clffcl_sa":
-        return `# OPV ClFFCl 空间 Z 轴溶剂挥发成膜循环 (SA Evaporation, PowerShell)\n${hdr}
-$inputGro = "ClFFCl_npt2.gro"
-$topFile = "p4PM6-ClFFCl-mix.top"
+      case "nfa_a_sa":
+        return `# OPV NFA-A 空间 Z 轴溶剂挥发成膜循环 (SA Evaporation, PowerShell)\n${hdr}
+$inputGro = "NFA-A_npt2.gro"
+$topFile = "p4PM6-NFA-A-mix.top"
 $mdpFile = "ydw-npt-sa.mdp"
-$prefix = "ClFFCl_sa"
+$prefix = "NFA-A_sa"
 $loops = 50
 $deleteNum = 100
 
@@ -177,23 +177,23 @@ for ($i = 1; $i -le $loops; $i++) {
 }
 Write-Host "SA 溶剂挥发成膜循环全部完成!" -ForegroundColor Green
 `;
-      case "clffcl_md1":
-        return `# OPV ClFFCl 挥发后薄膜弛豫生产阶段 (ClFFCl MD-1, PowerShell)\n${hdr}
+      case "nfa_a_md1":
+        return `# OPV NFA-A 挥发后薄膜弛豫生产阶段 (NFA-A MD-1, PowerShell)\n${hdr}
 $env:GMX_CUDA_GRAPH = "1"
-$inGro = "ClFFCl_sa_work.gro"
-$inTop = "ClFFCl_sa_work.top"
-& $GMX grompp -f ydw-md_01.mdp -c $inGro -p $inTop -o ClFFCl_md.tpr -maxwarn 0
-if ($LASTEXITCODE -ne 0) { Write-Error "ClFFCl MD-1 grompp 失败"; exit 1 }
-& $GMX mdrun -v -deffnm ClFFCl_md -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
+$inGro = "NFA-A_sa_work.gro"
+$inTop = "NFA-A_sa_work.top"
+& $GMX grompp -f ydw-md_01.mdp -c $inGro -p $inTop -o NFA-A_md.tpr -maxwarn 0
+if ($LASTEXITCODE -ne 0) { Write-Error "NFA-A MD-1 grompp 失败"; exit 1 }
+& $GMX mdrun -v -deffnm NFA-A_md -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
 if ($LASTEXITCODE -ne 0) { exit 1 }
-Write-Host "ClFFCl MD-1 成膜弛豫动力学完成!" -ForegroundColor Green
+Write-Host "NFA-A MD-1 成膜弛豫动力学完成!" -ForegroundColor Green
 `;
-      case "clffcl_evapdio":
+      case "nfa_a_evapdio":
       default:
-        return `# OPV ClFFCl 添加剂抽除 + 热退火结晶模板 (evapDIO + TA, PowerShell)\n${hdr}
-$inputGro = "ClFFCl_md.gro"
-$inputTop = "ClFFCl_sa_work.top"
-$prefix = "ClFFCl_evapDIO"
+        return `# OPV NFA-A 添加剂抽除 + 热退火结晶模板 (evapDIO + TA, PowerShell)\n${hdr}
+$inputGro = "NFA-A_md.gro"
+$inputTop = "NFA-A_sa_work.top"
+$prefix = "NFA-A_evapDIO"
 
 gmx-studio-sa-delete --gro $inputGro --top $inputTop --solvent DIO --strategy z_top --out-gro "\${prefix}_DA.gro" --out-top "\${prefix}.top"
 if ($LASTEXITCODE -ne 0) { Write-Error "DIO 添加剂事务抽除失败"; exit 1 }
@@ -287,23 +287,23 @@ printf "4\\n4\\n" | "\${GMX}" covar -s md.tpr -f md.xtc -o eigenvalues.xvg -v ei
 printf "4\\n4\\n" | "\${GMX}" anaeig -s md.tpr -f md.xtc -v eigenvectors.trr -proj proj_pc12.xvg -2d 2dproj_pc12.xvg -first 1 -last 2
 echo "PCA 分析完成!"
 `;
-      case "clffcl_em_npt":
-        return `${shHdr}# OPV ClFFCl 共混膜 EM-1 -> EM-2 -> NPT-1 -> NPT-2
-"\${GMX}" grompp -f ydw-em_01.mdp -c ydw-PM6-ClFFCl.pdb -p p4PM6-ClFFCl-mix.top -o ClFFCl_em1.tpr -maxwarn 0
-"\${GMX}" mdrun -v -deffnm ClFFCl_em1 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
-"\${GMX}" grompp -f ydw-em_02.mdp -c ClFFCl_em1.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_em2.tpr -maxwarn 0
-"\${GMX}" mdrun -v -deffnm ClFFCl_em2 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
-"\${GMX}" grompp -f ydw-npt_01.mdp -c ClFFCl_em2.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_npt1.tpr -maxwarn 0
-"\${GMX}" mdrun -v -deffnm ClFFCl_npt1 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
-"\${GMX}" grompp -f ydw-npt_02.mdp -c ClFFCl_npt1.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_npt2.tpr -maxwarn 0
-"\${GMX}" mdrun -v -deffnm ClFFCl_npt2 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
-echo "ClFFCl EM+NPT 完成!"
+      case "nfa_a_em_npt":
+        return `${shHdr}# OPV NFA-A 共混膜 EM-1 -> EM-2 -> NPT-1 -> NPT-2
+"\${GMX}" grompp -f ydw-em_01.mdp -c ydw-PM6-NFA-A.pdb -p p4PM6-NFA-A-mix.top -o NFA-A_em1.tpr -maxwarn 0
+"\${GMX}" mdrun -v -deffnm NFA-A_em1 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
+"\${GMX}" grompp -f ydw-em_02.mdp -c NFA-A_em1.gro -p p4PM6-NFA-A-mix.top -o NFA-A_em2.tpr -maxwarn 0
+"\${GMX}" mdrun -v -deffnm NFA-A_em2 -pin on -nb gpu -pme cpu -bonded cpu -update cpu
+"\${GMX}" grompp -f ydw-npt_01.mdp -c NFA-A_em2.gro -p p4PM6-NFA-A-mix.top -o NFA-A_npt1.tpr -maxwarn 0
+"\${GMX}" mdrun -v -deffnm NFA-A_npt1 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
+"\${GMX}" grompp -f ydw-npt_02.mdp -c NFA-A_npt1.gro -p p4PM6-NFA-A-mix.top -o NFA-A_npt2.tpr -maxwarn 0
+"\${GMX}" mdrun -v -deffnm NFA-A_npt2 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
+echo "NFA-A EM+NPT 完成!"
 `;
-      case "clffcl_sa":
-        return `${shHdr}# OPV ClFFCl 空间 Z 轴溶剂挥发循环 (SA Evaporation)
-PREFIX="ClFFCl_sa"
-cp ClFFCl_npt2.gro "\${PREFIX}_work.gro"
-cp p4PM6-ClFFCl-mix.top "\${PREFIX}_work.top"
+      case "nfa_a_sa":
+        return `${shHdr}# OPV NFA-A 空间 Z 轴溶剂挥发循环 (SA Evaporation)
+PREFIX="NFA-A_sa"
+cp NFA-A_npt2.gro "\${PREFIX}_work.gro"
+cp p4PM6-NFA-A-mix.top "\${PREFIX}_work.top"
 for i in $(seq 1 50); do
   echo "==== SA 溶剂蒸发 第 \${i}/50 轮 ===="
   gmx-studio-sa-delete --gro "\${PREFIX}_work.gro" --top "\${PREFIX}_work.top" --solvent CF --count 100 --strategy z_top --out-gro "\${PREFIX}_new.gro" --out-top "\${PREFIX}_new.top"
@@ -315,18 +315,18 @@ for i in $(seq 1 50); do
 done
 echo "SA 溶剂蒸发完成!"
 `;
-      case "clffcl_md1":
-        return `${shHdr}# OPV ClFFCl 成膜后生产弛豫 (ClFFCl MD-1)
+      case "nfa_a_md1":
+        return `${shHdr}# OPV NFA-A 成膜后生产弛豫 (NFA-A MD-1)
 export GMX_CUDA_GRAPH=1
-"\${GMX}" grompp -f ydw-md_01.mdp -c ClFFCl_sa_work.gro -p ClFFCl_sa_work.top -o ClFFCl_md.tpr -maxwarn 0
-"\${GMX}" mdrun -v -deffnm ClFFCl_md -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
-echo "ClFFCl MD-1 完成!"
+"\${GMX}" grompp -f ydw-md_01.mdp -c NFA-A_sa_work.gro -p NFA-A_sa_work.top -o NFA-A_md.tpr -maxwarn 0
+"\${GMX}" mdrun -v -deffnm NFA-A_md -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu
+echo "NFA-A MD-1 完成!"
 `;
-      case "clffcl_evapdio":
+      case "nfa_a_evapdio":
       default:
-        return `${shHdr}# OPV ClFFCl 抽除 DIO 添加剂 + 热退火结晶
-PREFIX="ClFFCl_evapDIO"
-gmx-studio-sa-delete --gro ClFFCl_md.gro --top ClFFCl_sa_work.top --solvent DIO --strategy z_top --out-gro "\${PREFIX}_DA.gro" --out-top "\${PREFIX}.top"
+        return `${shHdr}# OPV NFA-A 抽除 DIO 添加剂 + 热退火结晶
+PREFIX="NFA-A_evapDIO"
+gmx-studio-sa-delete --gro NFA-A_md.gro --top NFA-A_sa_work.top --solvent DIO --strategy z_top --out-gro "\${PREFIX}_DA.gro" --out-top "\${PREFIX}.top"
 "\${GMX}" grompp -f ydw-evapDIO.mdp -c "\${PREFIX}_DA.gro" -p "\${PREFIX}.top" -o "\${PREFIX}.tpr" -maxwarn 0
 "\${GMX}" mdrun -v -deffnm "\${PREFIX}" -pin on -nb gpu -pme gpu -bonded gpu -update gpu
 "\${GMX}" grompp -f ydw-ta.mdp -c "\${PREFIX}.gro" -p "\${PREFIX}.top" -o "\${PREFIX}_anneal.tpr" -maxwarn 0
@@ -400,44 +400,44 @@ echo SASA 计算完成!
 (echo 4 & echo 4) | "%GMX%" anaeig -s md.tpr -f md.xtc -v eigenvectors.trr -proj proj_pc12.xvg -2d 2dproj_pc12.xvg -first 1 -last 2 || exit /b 1
 echo PCA 分析完成!
 `;
-    case "clffcl_em_npt":
-      return `${batHdr}"%GMX%" grompp -f ydw-em_01.mdp -c ydw-PM6-ClFFCl.pdb -p p4PM6-ClFFCl-mix.top -o ClFFCl_em1.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_em1 -pin on -nb gpu -pme cpu -bonded cpu -update cpu || exit /b 1
-"%GMX%" grompp -f ydw-em_02.mdp -c ClFFCl_em1.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_em2.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_em2 -pin on -nb gpu -pme cpu -bonded cpu -update cpu || exit /b 1
-"%GMX%" grompp -f ydw-npt_01.mdp -c ClFFCl_em2.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_npt1.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_npt1 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
-"%GMX%" grompp -f ydw-npt_02.mdp -c ClFFCl_npt1.gro -p p4PM6-ClFFCl-mix.top -o ClFFCl_npt2.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_npt2 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
-echo ClFFCl EM+NPT 完成!
+    case "nfa_a_em_npt":
+      return `${batHdr}"%GMX%" grompp -f ydw-em_01.mdp -c ydw-PM6-NFA-A.pdb -p p4PM6-NFA-A-mix.top -o NFA-A_em1.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_em1 -pin on -nb gpu -pme cpu -bonded cpu -update cpu || exit /b 1
+"%GMX%" grompp -f ydw-em_02.mdp -c NFA-A_em1.gro -p p4PM6-NFA-A-mix.top -o NFA-A_em2.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_em2 -pin on -nb gpu -pme cpu -bonded cpu -update cpu || exit /b 1
+"%GMX%" grompp -f ydw-npt_01.mdp -c NFA-A_em2.gro -p p4PM6-NFA-A-mix.top -o NFA-A_npt1.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_npt1 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
+"%GMX%" grompp -f ydw-npt_02.mdp -c NFA-A_npt1.gro -p p4PM6-NFA-A-mix.top -o NFA-A_npt2.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_npt2 -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
+echo NFA-A EM+NPT 完成!
 `;
-    case "clffcl_sa":
-      return `${batHdr}copy /Y ClFFCl_npt2.gro ClFFCl_sa_work.gro >nul || exit /b 1
-copy /Y p4PM6-ClFFCl-mix.top ClFFCl_sa_work.top >nul || exit /b 1
+    case "nfa_a_sa":
+      return `${batHdr}copy /Y NFA-A_npt2.gro NFA-A_sa_work.gro >nul || exit /b 1
+copy /Y p4PM6-NFA-A-mix.top NFA-A_sa_work.top >nul || exit /b 1
 for /L %%i in (1,1,50) do (
   echo ==== SA 溶剂蒸发 第 %%i/50 轮 ====
-  gmx-studio-sa-delete --gro ClFFCl_sa_work.gro --top ClFFCl_sa_work.top --solvent CF --count 100 --strategy z_top --out-gro ClFFCl_sa_new.gro --out-top ClFFCl_sa_new.top || exit /b 1
-  move /Y ClFFCl_sa_new.gro ClFFCl_sa_work.gro >nul
-  move /Y ClFFCl_sa_new.top ClFFCl_sa_work.top >nul
-  "%GMX%" grompp -f ydw-npt-sa.mdp -c ClFFCl_sa_work.gro -p ClFFCl_sa_work.top -o ClFFCl_sa_%%i.tpr -maxwarn 0 || exit /b 1
-  "%GMX%" mdrun -v -deffnm ClFFCl_sa_%%i -pin on -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
-  copy /Y ClFFCl_sa_%%i.gro ClFFCl_sa_work.gro >nul
+  gmx-studio-sa-delete --gro NFA-A_sa_work.gro --top NFA-A_sa_work.top --solvent CF --count 100 --strategy z_top --out-gro NFA-A_sa_new.gro --out-top NFA-A_sa_new.top || exit /b 1
+  move /Y NFA-A_sa_new.gro NFA-A_sa_work.gro >nul
+  move /Y NFA-A_sa_new.top NFA-A_sa_work.top >nul
+  "%GMX%" grompp -f ydw-npt-sa.mdp -c NFA-A_sa_work.gro -p NFA-A_sa_work.top -o NFA-A_sa_%%i.tpr -maxwarn 0 || exit /b 1
+  "%GMX%" mdrun -v -deffnm NFA-A_sa_%%i -pin on -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
+  copy /Y NFA-A_sa_%%i.gro NFA-A_sa_work.gro >nul
 )
 echo SA 溶剂蒸发完成!
 `;
-    case "clffcl_md1":
+    case "nfa_a_md1":
       return `${batHdr}set "GMX_CUDA_GRAPH=1"
-"%GMX%" grompp -f ydw-md_01.mdp -c ClFFCl_sa_work.gro -p ClFFCl_sa_work.top -o ClFFCl_md.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_md -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
-echo ClFFCl MD-1 完成!
+"%GMX%" grompp -f ydw-md_01.mdp -c NFA-A_sa_work.gro -p NFA-A_sa_work.top -o NFA-A_md.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_md -pin on -gpu_id 0 -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
+echo NFA-A MD-1 完成!
 `;
-    case "clffcl_evapdio":
+    case "nfa_a_evapdio":
     default:
-      return `${batHdr}gmx-studio-sa-delete --gro ClFFCl_md.gro --top ClFFCl_sa_work.top --solvent DIO --strategy z_top --out-gro ClFFCl_evapDIO_DA.gro --out-top ClFFCl_evapDIO.top || exit /b 1
-"%GMX%" grompp -f ydw-evapDIO.mdp -c ClFFCl_evapDIO_DA.gro -p ClFFCl_evapDIO.top -o ClFFCl_evapDIO.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_evapDIO -pin on -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
-"%GMX%" grompp -f ydw-ta.mdp -c ClFFCl_evapDIO.gro -p ClFFCl_evapDIO.top -o ClFFCl_evapDIO_anneal.tpr -maxwarn 0 || exit /b 1
-"%GMX%" mdrun -v -deffnm ClFFCl_evapDIO_anneal -pin on -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
+      return `${batHdr}gmx-studio-sa-delete --gro NFA-A_md.gro --top NFA-A_sa_work.top --solvent DIO --strategy z_top --out-gro NFA-A_evapDIO_DA.gro --out-top NFA-A_evapDIO.top || exit /b 1
+"%GMX%" grompp -f ydw-evapDIO.mdp -c NFA-A_evapDIO_DA.gro -p NFA-A_evapDIO.top -o NFA-A_evapDIO.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_evapDIO -pin on -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
+"%GMX%" grompp -f ydw-ta.mdp -c NFA-A_evapDIO.gro -p NFA-A_evapDIO.top -o NFA-A_evapDIO_anneal.tpr -maxwarn 0 || exit /b 1
+"%GMX%" mdrun -v -deffnm NFA-A_evapDIO_anneal -pin on -nb gpu -pme gpu -bonded gpu -update gpu || exit /b 1
 echo evapDIO + 热退火完成!
 `;
   }
