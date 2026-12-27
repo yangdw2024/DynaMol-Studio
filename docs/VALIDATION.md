@@ -1,4 +1,4 @@
-# GROMACS-Studio Validation & Scientific Boundaries
+# DynaMol-Studio Validation & Scientific Boundaries
 
 This document follows the WaveCraft Ecosystem Engineering Standard (`ECOSYSTEM_DESIGN_AND_ENGINEERING_PLAYBOOK.md`): **internal unit tests passing does NOT equal scientific correctness**.
 

@@ -17,4 +17,4 @@
 
 ## Reporting a Vulnerability
 
-Please **do not** open public GitHub issues for security vulnerabilities. Report privately via GitHub Security Advisories on `yangdw2024/GROMACS-Studio`. Include reproduction steps, affected version, and impact.
+Please **do not** open public GitHub issues for security vulnerabilities. Report privately via GitHub Security Advisories on `yangdw2024/DynaMol-Studio`. Include reproduction steps, affected version, and impact.

@@ -1115,7 +1115,7 @@ Finished mdrun on rank 0
     fs::write(demo_dir.join("md.log"), md_log)?;
 
     let mmpbsa_dat = "\
-| Run on GROMACS-Studio Demo Trajectory
+| Run on DynaMol-Studio Demo Trajectory
 |Delta (Complex - Receptor - Ligand):
 Energy Component            Average              SD(Prop.)         SD               SEM
 -------------------------------------------------------------------------------

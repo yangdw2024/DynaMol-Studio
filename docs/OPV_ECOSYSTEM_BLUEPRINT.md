@@ -5,7 +5,7 @@
 > - **MolForge (MolForge Studio)** 对标 **GaussView / Materials Studio 前处理与总调度中枢**：承载文献 PDF/DOCX 识图转 SMILES → 2D 绘制 → 3D 构型搭建 → 多量子化学引擎与多 MD 引擎编排。
 > - **CalChem** 对标 **原生 Rust/CUDA 量化求解核**，与外部成熟引擎（Gaussian / ORCA / REST / PySCF / xTB / Q-Chem / CP2K / VASP / MLIP）并行服务。
 > - **WaveCraft** 专注 **波函数实空间分析与 Multiwfn 出版级工作台**，并作为全生态 **2D 顶刊图表样式基准（`ecofig.style.v1`）**。
-> - **GROMACS-GUI & GROMACS-Studio** 作为 **MD 图形控制台与 MCP 入口**，通过引擎适配器同时原生驱动 `gmx` 与 `dynamol`。
+> - **GROMACS-GUI & DynaMol-Studio** 作为 **MD 图形控制台与 MCP 入口**，通过引擎适配器同时原生驱动 `gmx` 与 `dynamol`。
 > - **MolNova** 对标并超越 **VMD + Tachyon**：承担全生态超大体系（30 万–千万原子）MD 轨迹回放、光影/AO/路径追踪级 3D 顶刊渲染与后处理分析。
 
 ---
@@ -27,7 +27,7 @@ flowchart TD
     subgraph MD ["分子动力学引擎与控制台层"]
         DM["DynaMol (无头 Rust+CUDA 引擎)\n通用GROMACS兼容 + OPV原位蒸发/3dc/REMD/ML-MM/KPM-TLT"]
         GMX["GROMACS / LAMMPS"]
-        GUI["GROMACS-GUI (PyQt5) & GROMACS-Studio (Tauri/MCP)\n双引擎切换: gmx | dynamol + 实时遥测"]
+        GUI["GROMACS-GUI (PyQt5) & DynaMol-Studio (Tauri/MCP)\n双引擎切换: gmx | dynamol + 实时遥测"]
     end
 
     MN["MolNova (原生 Rust wgpu 3D渲染与后处理旗舰)\n超越 VMD/Tachyon 600 DPI 顶刊 3D + .xtc/.dmtj 轨迹分析\n协议: molnova.scene.v1 + ecofig.style.v1"]
@@ -60,8 +60,8 @@ flowchart TD
 | **`MolForge`** | **全生态前处理与多引擎调度中枢**（Electron/WebGPU/Rust） | 接收 `opv.molecule.v1`、2D/3D 建模、调用 `CalChem` 及 9 类外部引擎、生成 `dynamol.run_bundle.v1`（`.gro`/`.top`/`.itp`/`.mdp`/LAMMPS） | 不重写 30 万原子轨迹渲染器（交给 MolNova），不重写复杂 MD 求解器（交给 DynaMol） |
 | **`CalChem`** | 纯 Rust + 多架构 CUDA 量子化学计算核 | 专注精度对标 Gaussian/PySCF、输出 `.fchk`、`QCSchema`、`opv.qc_couplings.v1`（$V_{ij}$、$\lambda_h/\lambda_e$、RESP/CM5） | 不做重型桌面 GUI |
 | **`WaveCraft`** | Multiwfn 波函数分析工作台 + 2D 图表样式母版 | 深化 ESP/IGMH/轨道/光谱/NICS 交互分析、维护 `ecofig.style.v1` 规范、支持一键导出 `molnova.scene.v1` | 不做 MD 模拟与 30 万原子大体系轨迹播放 |
-| **`DynaMol`** | **无头 Rust + CUDA 经典 MD 引擎**（对标 `gmx`） | 通用 GROMACS 全功能对齐 + OPV 薄膜原位蒸发/3dc/REMD/PME-MLMM/KPM-TLT/ToF kMC + `--telemetry-jsonl` + `--molnova-scene` + `pub_plot_style.py` | **不单独新建 GUI 仓库**（GUI 复用 GROMACS-GUI / GROMACS-Studio / MolForge） |
-| **`GROMACS-GUI` / `GROMACS-Studio`** | MD 工作流控制台（PyQt5 / Tauri+MCP） | 增加 `Engine: GROMACS \| DynaMol` 切换器、驱动 `dynamol.run_bundle.v1`、统一接入 `ecofig.style.v1` 2D 出版图 | 不重写底层 MD 积分核 |
+| **`DynaMol`** | **无头 Rust + CUDA 经典 MD 引擎**（对标 `gmx`） | 通用 GROMACS 全功能对齐 + OPV 薄膜原位蒸发/3dc/REMD/PME-MLMM/KPM-TLT/ToF kMC + `--telemetry-jsonl` + `--molnova-scene` + `pub_plot_style.py` | **不单独新建 GUI 仓库**（GUI 复用 GROMACS-GUI / DynaMol-Studio / MolForge） |
+| **`GROMACS-GUI` / `DynaMol-Studio`** | MD 工作流控制台（PyQt5 / Tauri+MCP） | 增加 `Engine: GROMACS \| DynaMol` 切换器、驱动 `dynamol.run_bundle.v1`、统一接入 `ecofig.style.v1` 2D 出版图 | 不重写底层 MD 积分核 |
 | **`MolNova`** | **超越 VMD 的原生 Rust `wgpu` 3D 渲染与 MD 后处理旗舰** | 实时 SSAO + 离线路径追踪/柔影 600 DPI 出版 3D（对齐并超越 VMD+Tachyon CPK/IGMH 质感）、流式 `.xtc`/`.dmtj` 轨迹分析、接收 `molnova.scene.v1`、内置 `ecofig.style.v1` 2D 图表 | 不做量子化学 SCF 求解器或文献爬虫 |
 
 ---
@@ -99,7 +99,7 @@ flowchart TD
 }
 ```
 
-### 契约 2：`dynamol.run_bundle.v1` + `telemetry.jsonl`（MolForge / GROMACS-GUI / GROMACS-Studio ↔ DynaMol）
+### 契约 2：`dynamol.run_bundle.v1` + `telemetry.jsonl`（MolForge / GROMACS-GUI / DynaMol-Studio ↔ DynaMol）
 
 只要 `MolForge` 或 `GROMACS-GUI/Studio` 生成标准目录并调用 `dynamol`，就能零适配驱动 DynaMol：
 
@@ -120,7 +120,7 @@ run_bundle/
 ### 契约 3：`ecofig.style.v1` + `molnova.scene.v1`（全生态顶刊 2D + 3D 出图统一标准）
 
 #### 3A. 2D 顶刊图表规范（`ecofig.style.v1` — 严格对齐 WaveCraft `chartTheme.ts` + ACS/JPCL 标准）
-所有仓库（WaveCraft / GROMACS-Studio / GROMACS-GUI / MolForge / MolNova / DynaMol）必须遵守：
+所有仓库（WaveCraft / DynaMol-Studio / GROMACS-GUI / MolForge / MolNova / DynaMol）必须遵守：
 1. **画布与 UI 彻底解耦**：深色软件界面下，导出图默认强制纯白底 `#FFFFFF`（或 Alpha 透明底 `transparent-pub`），严禁混入深色 UI 边框。
 2. **统一 4 套预设 + 4 套顶刊色盲友好调色板**：
    - `acs-bold`（默认）：纯白底、**Bold Arial / Helvetica**（中英文混排 `Arial + Times New Roman + Microsoft YaHei/SimSun`）、四面闭合黑框（`1.25 pt`）、四面内向主/次刻度、默认无杂乱网格；
@@ -240,21 +240,21 @@ run_bundle/
 
 ---
 
-### Prompt 4：联动 `GROMACS-GUI` & `GROMACS-Studio`（原生接入 `DynaMol` 双引擎调度 + 统一出版级 2D 图表）
+### Prompt 4：联动 `GROMACS-GUI` & `DynaMol-Studio`（原生接入 `DynaMol` 双引擎调度 + 统一出版级 2D 图表）
 
 ```markdown
-你正在维护 `GROMACS-GUI`（PyQt5）与 `GROMACS-Studio`（Tauri 2 + React 19 + Rust `gmx-mcp`）。根据生态整体规划，我们**不**为 DynaMol 单独创建新 GUI 仓库，而是让你直接升级为「GROMACS + DynaMol 双引擎统一分子动力学工作台」。严格遵循零硬编码、`ActiveRunGuard` 进程回收、`-maxwarn 0` 审计与安全路径白名单红线。
+你正在维护 `GROMACS-GUI`（PyQt5）与 `DynaMol-Studio`（Tauri 2 + React 19 + Rust `gmx-mcp`）。根据生态整体规划，我们**不**为 DynaMol 单独创建新 GUI 仓库，而是让你直接升级为「GROMACS + DynaMol 双引擎统一分子动力学工作台」。严格遵循零硬编码、`ActiveRunGuard` 进程回收、`-maxwarn 0` 审计与安全路径白名单红线。
 
 请按以下 4 步实施：
 1. **双引擎抽象层（`MdEngineAdapter`: `GROMACS (gmx)` | `DynaMol (dynamol CPU/CUDA)`）**：
    - 在设置页动态探测本机 `dynamol` 二进制（`DYNAMOL_BIN` / `PATH` / 缓存目录），支持一键切换引擎后端；
    - 当用户选择 `DynaMol` 时，直接复用现有 `.gro` / `.top` / `.itp` / `.mdp` 文件，通过 `dynamol.run_bundle.v1` 调用 `dynamol run` / `dynamol workflow` / `dynamol remd` / `dynamol analyze` / `dynamol transport`；
    - 对接 DynaMol 的 `--evap-z` 原位不停机蒸发（在「溶剂蒸发 SA」面板中自动对比提示：GROMACS 模式走多轮停机删溶剂，DynaMol 模式走单次 GPU 驻留事务蒸发零拓扑错位），并实时解析 `telemetry.jsonl` 驱动进度条、温度/势能曲线与显存监控。
-2. **`GROMACS-Studio` MCP 扩展（`gmx-mcp`）**：
+2. **`DynaMol-Studio` MCP 扩展（`gmx-mcp`）**：
    - 在现有 14 个安全受控 MCP 工具中新增 `engine: "gromacs" | "dynamol"` 参数支持，允许 AI Agent 经由同一 MCP 协议安全编排 DynaMol 模拟与后处理。
 3. **2D 出版图全面对齐 `ecofig.style.v1`（对齐 WaveCraft 标准）**：
    - `GROMACS-GUI`（Matplotlib）接入与 DynaMol/WaveCraft 一致的 `ACS Bold` / `Nature Minimal` / `Transparent Ink` 预设与 Okabe-Ito 调色板，支持 600 DPI PNG + 真矢量 SVG + Origin CSV；
-   - `GROMACS-Studio`（ECharts `FloatingPlotCard`）增加 `ecofig.style.v1` 样式导入/导出与 OPV `dynamol analyze` / `transport` CSV（相纯度、$g(r)$、Herman $P_2$、ToF 瞬态光电流、KPM-TLT）一键出版作图。
+   - `DynaMol-Studio`（ECharts `FloatingPlotCard`）增加 `ecofig.style.v1` 样式导入/导出与 OPV `dynamol analyze` / `transport` CSV（相纯度、$g(r)$、Herman $P_2$、ToF 瞬态光电流、KPM-TLT）一键出版作图。
 4. **一键移交 `MolNova` 3D 渲染**：
    - 模拟完成后增加「用 MolNova 打开轨迹与形貌渲染」按钮，自动生成 `molnova.scene.v1`（含 `.gro`/`.xtc`/`.dmtj` 及给受体分组配色预设）。
    - 完成全套单元测试、安全红线扫描与 `repo_redlines_audit.py . --strict`。
@@ -289,7 +289,7 @@ run_bundle/
 
 请按以下 3 个里程碑推进：
 1. **生态无缝接入接口（`v1.17.0`）**：
-   - 为 `dynamol run` / `remd` / `workflow` 新增 `--telemetry-jsonl <path>` 实时遥测输出（供 `GROMACS-GUI` / `GROMACS-Studio` / `MolForge` 实时刷新曲线与显存）；
+   - 为 `dynamol run` / `remd` / `workflow` 新增 `--telemetry-jsonl <path>` 实时遥测输出（供 `GROMACS-GUI` / `DynaMol-Studio` / `MolForge` 实时刷新曲线与显存）；
    - 新增 `--xvg-out <dir>` 导出 GROMACS 兼容 `.xvg` 能量/温度/压强曲线，以及 `--molnova-scene <out.json>` 自动生成 `molnova.scene.v1` 场景清单（按给体/受体/溶剂模板自动分层着色）；
    - 扩展 `verification/pub_plot_style.py` 支持批量读取 `dynamol analyze` & `transport` 全部 CSV 生成 600 DPI 整栏 `6.50 in` 组图与真矢量 SVG。
 2. **GROMACS 通用核心功能补齐（`v1.18.0`）**：
@@ -310,6 +310,6 @@ run_bundle/
 | :--- | :---: | :--- | :--- |
 | **Phase 0（已完成）** | 立即 | `DynaMol` | 仓库治理对齐 WaveCraft + 六端 `v1.16.0` 全绿 + 新增 `pub_plot_style.py` 出版级图表引擎并重绘 `v1.15`/`v1.16` 展示图 |
 | **Phase 1（视觉与出图立竿见影）** | 第 1 周 | `MolNova` → `WaveCraft` | ① `MolNova` 上线 **Journal Glossy CPK/IGMH 离线累积 AO 渲染器 + `.dmtj` 流式解码 + `molnova.scene.v1` CLI**；② `WaveCraft` 导出 `ecofig.style.v1` + 一键移交 `MolNova`。**立刻把所有仓库的 2D/3D 门面图拉升到 Nature/JACS 级别！** |
-| **Phase 2（让 DynaMol 拥有两个现成顶配 GUI）** | 第 2 周 | `DynaMol (v1.17)` → `GROMACS-Studio` / `GROMACS-GUI` | ① `DynaMol` 加 `--telemetry-jsonl`、`--xvg-out`、`--molnova-scene`；② `GROMACS-Studio` 与 `GROMACS-GUI` 加 `Engine: GROMACS \| DynaMol` 切换器并一键唤起 `MolNova`。**零新建仓库，DynaMol 立刻获得桌面 GUI + MCP + 出版级 3D！** |
+| **Phase 2（让 DynaMol 拥有两个现成顶配 GUI）** | 第 2 周 | `DynaMol (v1.17)` → `DynaMol-Studio` / `GROMACS-GUI` | ① `DynaMol` 加 `--telemetry-jsonl`、`--xvg-out`、`--molnova-scene`；② `DynaMol-Studio` 与 `GROMACS-GUI` 加 `Engine: GROMACS \| DynaMol` 切换器并一键唤起 `MolNova`。**零新建仓库，DynaMol 立刻获得桌面 GUI + MCP + 出版级 3D！** |
 | **Phase 3（打通文献到计算的前半程闭环）** | 第 3–4 周 | `osc-papers-daily` → `MolForge` → `CalChem` | ① `osc-papers-daily` + `MolForge` 打通 PDF/DOCX 识图 OCSR → SMILES → 3D；② `MolForge` 统一调度 `CalChem`/9 大外置引擎并导出 `dynamol.run_bundle.v1`；③ `CalChem` 上线 `opv-params` 批算 $V_{ij}/\lambda$/RESP 直连 `DynaMol`。 |
 | **Phase 4（引擎通用化与学术影响力爆发）** | 持续迭代 | `DynaMol (v1.18–v2.0)` | 补齐 `energygrps`、`freezegrps`、`efield`、通用 Pull/SMD、Martini CG 与多 GPU 副本调度；用整套 **8 仓库全自研流水线** 跑出一篇真实 OPV 顶刊体系的完整演示案例（含 MolNova 600 DPI 薄膜 3D 图 + WaveCraft ESP/IGMH 图 + DynaMol KPM-TLT/ToF 图），做成全生态 Showcase 发到 GitHub 与计算化学公社！ |

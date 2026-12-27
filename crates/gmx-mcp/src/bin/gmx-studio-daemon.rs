@@ -1,4 +1,4 @@
-//! Lightweight Headless Web Daemon for GROMACS-Studio (`gmx-studio-daemon`).
+//! Lightweight Headless Web Daemon for DynaMol-Studio (`gmx-studio-daemon`).
 //! Provides 100% command parity with the Tauri v2 desktop runtime (`src-tauri`) via the centralized
 //! `gmx_core::rpc::dispatch_studio_rpc` engine, plus a raw binary `.xtc`/`.dmtj` frame endpoint
 //! (`GET /api/xtc/frame`), sharing the exact same scientific core and persistent `jobs_state` ledger.
@@ -117,7 +117,7 @@ async fn main() -> anyhow::Result<()> {
             }
             "-h" | "--help" => {
                 println!(
-                    "gmx-studio-daemon — Headless Web Server for GROMACS-Studio\n\
+                    "gmx-studio-daemon — Headless Web Server for DynaMol-Studio\n\
                      Usage: gmx-studio-daemon [--host 127.0.0.1] [--port 18430] [--dist ./dist] [--token <SECRET>] [--allow-lan] [--allow-shell-scripts]"
                 );
                 return Ok(());
@@ -146,7 +146,7 @@ async fn main() -> anyhow::Result<()> {
         },
     });
     let listener = TcpListener::bind(addr).await?;
-    eprintln!("GROMACS-Studio Headless Web Daemon listening on http://{addr}");
+    eprintln!("DynaMol-Studio Headless Web Daemon listening on http://{addr}");
 
     loop {
         let (stream, _) = listener.accept().await?;

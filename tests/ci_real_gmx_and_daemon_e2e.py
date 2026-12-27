@@ -1,4 +1,4 @@
-"""End-to-end CI & local smoke verification for GROMACS-Studio:
+"""End-to-end CI & local smoke verification for DynaMol-Studio:
 1. Headless Web Daemon (`gmx-studio-daemon`): Web UI bundle & split vendor chunks, anti-CSRF/Bearer auth gates,
    unified `gmx_core::rpc::dispatch_studio_rpc` endpoints, pure-Rust `.edr` XDR reader, topology `#ifdef` + net-charge
    pre-flight auditor, `opv.qc_couplings.v1` discovery, and `.xtc` + variable-atom `.dmtj` `GMXF` binary streaming.

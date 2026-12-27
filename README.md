@@ -1,7 +1,7 @@
 # GROMACS Studio
 
-[![CI](https://github.com/yangdw2024/GROMACS-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/GROMACS-Studio/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/yangdw2024/GROMACS-Studio)](https://github.com/yangdw2024/GROMACS-Studio/releases)
+[![CI](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/yangdw2024/DynaMol-Studio)](https://github.com/yangdw2024/DynaMol-Studio/releases)
 [![npm](https://img.shields.io/npm/v/@yangdw2024/gromacs-studio)](https://www.npmjs.com/package/@yangdw2024/gromacs-studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -14,6 +14,8 @@
 ![GROMACS Studio Animated Walkthrough](docs/images/demo_walkthrough.gif)
 
 ---
+
+> **Name note**: Formerly published as `GROMACS-Studio` (npm `@yangdw2024/gromacs-studio`). Legacy CLI binaries (`gmx-mcp`, `gmx-studio-daemon`) and GitHub redirects remain 100% compatible.
 
 ## Key Features
 
@@ -57,7 +59,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 
 | Repository | Responsibility |
 | :--- | :--- |
-| **`GROMACS-Studio`** (this repo) | Next-gen Tauri 2 + React + Rust desktop workbench & `gmx-mcp` server |
+| **`DynaMol-Studio`** (this repo) | Next-gen Tauri 2 + React + Rust desktop workbench & `gmx-mcp` server |
 | `GROMACS-GUI` | Mature PyQt5 desktop suite (OPV workflows, legacy portable Windows ZIP) |
 | `WaveCraft` | Multiwfn / quantum-chemistry wavefunction workbench (design standard origin) |
 | `MolNova` | High-scale molecular & trajectory 3D visualization |

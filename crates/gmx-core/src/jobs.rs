@@ -365,7 +365,7 @@ impl Jobs {
                     }
                     snap.status = JobStatus::Cancelled;
                     snap.finished_at = Some(Utc::now().to_rfc3339());
-                    snap.error = Some("Cancelled across shared GROMACS-Studio session.".into());
+                    snap.error = Some("Cancelled across shared DynaMol-Studio session.".into());
                     persist_snapshot(dir, &snap);
                     return Ok(());
                 }

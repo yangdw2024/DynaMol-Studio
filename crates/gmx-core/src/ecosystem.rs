@@ -736,7 +736,7 @@ pub fn build_cloud_muse_script(
     validate_cli_arg(gpu_tier, "gpu_tier")?;
     let mut lines = vec![
         "#!/usr/bin/env bash".to_string(),
-        format!("# GROMACS-Studio × Cloud-Ops-Muse Unattended Supervisor ({job_name})"),
+        format!("# DynaMol-Studio × Cloud-Ops-Muse Unattended Supervisor ({job_name})"),
         format!("# Target Cloud Tier: {gpu_tier} | Schema: dynamol.run_bundle.v1"),
         "set -euo pipefail".to_string(),
         "mkdir -p outputs checkpoints".to_string(),

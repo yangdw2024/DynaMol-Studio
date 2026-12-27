@@ -38,7 +38,7 @@ function resolvePlatformTarget() {
 function resolveCacheBaseDir() {
   if (process.platform === "win32") {
     const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    return path.join(localAppData, "GROMACS-Studio", "bin");
+    return path.join(localAppData, "DynaMol-Studio", "bin");
   }
   const xdgCache = process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
   return path.join(xdgCache, "gromacs-studio", "bin");
@@ -122,7 +122,7 @@ async function ensureBinary(binName) {
   fs.mkdirSync(versionCacheDir, { recursive: true });
   const archiveName = `${pkgStem}.${archiveExt}`;
   const archivePath = path.join(versionCacheDir, archiveName);
-  const releaseUrl = `https://github.com/yangdw2024/GROMACS-Studio/releases/download/${tag}/${archiveName}`;
+  const releaseUrl = `https://github.com/yangdw2024/DynaMol-Studio/releases/download/${tag}/${archiveName}`;
 
   // All diagnostic messages MUST go to stderr so MCP JSON-RPC stdout stays clean
   process.stderr.write(`[gromacs-studio] Downloading ${archiveName} from GitHub Releases (${tag})...\n`);

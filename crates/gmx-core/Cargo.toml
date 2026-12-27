@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Pure Rust scientific domain core for GROMACS-Studio: command builders, MDP/PLUMED/MMPBSA generators, physical validators, SA evaporation safety, and ExecutionTarget abstraction."
+description = "Pure Rust scientific domain core for DynaMol-Studio: command builders, MDP/PLUMED/MMPBSA generators, physical validators, SA evaporation safety, and ExecutionTarget abstraction."
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

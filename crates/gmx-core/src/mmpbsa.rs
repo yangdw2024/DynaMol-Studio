@@ -59,13 +59,13 @@ pub fn build_mmpbsa_in(cfg: &MmpbsaConfig) -> String {
     let clean_name: String = cfg
         .sys_name
         .as_deref()
-        .unwrap_or("GROMACS-Studio-MMPBSA")
+        .unwrap_or("DynaMol-Studio-MMPBSA")
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
         .take(48)
         .collect();
     let sys_name = if clean_name.is_empty() {
-        "GROMACS-Studio-MMPBSA"
+        "DynaMol-Studio-MMPBSA"
     } else {
         clean_name.as_str()
     };

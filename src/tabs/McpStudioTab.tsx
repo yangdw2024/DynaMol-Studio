@@ -210,7 +210,7 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
 
   const handleExportReport = () => {
     const content = [
-      "# GROMACS-Studio AI 诊断报告",
+      "# DynaMol-Studio AI 诊断报告",
       "",
       `- 时间：${new Date().toISOString()}`,
       `- 计算通道：${targetBadge}`,

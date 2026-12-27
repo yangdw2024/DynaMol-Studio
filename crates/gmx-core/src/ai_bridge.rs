@@ -63,7 +63,7 @@ pub fn build_diagnostic_prompt(
     };
 
     let mut sections = vec![
-        "# GROMACS-Studio 模拟诊断请求".to_string(),
+        "# DynaMol-Studio 模拟诊断请求".to_string(),
         String::new(),
         format!("## 诊断目标\n{task_instruction}"),
         String::new(),

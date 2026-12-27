@@ -854,7 +854,7 @@ pub fn build_windows_scratch_staging_script(
     validate_engine_executable_path("gromacs", gmx_bin, None)?;
 
     Ok(format!(
-        "# GROMACS-Studio NVMe Scratch Staging Runner (规避 Windows fopen error 13 权限隔离与保护原始数据)\n\
+        "# DynaMol-Studio NVMe Scratch Staging Runner (规避 Windows fopen error 13 权限隔离与保护原始数据)\n\
 $ErrorActionPreference = 'Stop'\n\
 $SourceDir = (Get-Location).Path\n\
 $ScratchDir = Join-Path $env:TEMP \"gmx_studio_scratch_{job_name}\"\n\

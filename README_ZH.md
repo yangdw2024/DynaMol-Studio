@@ -1,7 +1,7 @@
 # GROMACS Studio
 
-[![CI](https://github.com/yangdw2024/GROMACS-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/GROMACS-Studio/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/yangdw2024/GROMACS-Studio)](https://github.com/yangdw2024/GROMACS-Studio/releases)
+[![CI](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/yangdw2024/DynaMol-Studio)](https://github.com/yangdw2024/DynaMol-Studio/releases)
 [![npm](https://img.shields.io/npm/v/@yangdw2024/gromacs-studio)](https://www.npmjs.com/package/@yangdw2024/gromacs-studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -14,6 +14,8 @@
 ![GROMACS Studio 功能演示动画](docs/images/demo_walkthrough.gif)
 
 ---
+
+> **仓库更名说明**：本项目原名 `GROMACS-Studio`（npm 包名仍保持 `@yangdw2024/gromacs-studio` 兼容），旧 GitHub URL 会自动重定向，CLI（`gmx-mcp`、`gmx-studio-daemon`）100% 向后兼容。
 
 ## 核心特性
 

@@ -6,8 +6,8 @@ authors:
   - alias: yangdw2024
     family-names: Yang
     given-names: Dewu
-repository-code: "https://github.com/yangdw2024/GROMACS-Studio"
-url: "https://github.com/yangdw2024/GROMACS-Studio"
+repository-code: "https://github.com/yangdw2024/DynaMol-Studio"
+url: "https://github.com/yangdw2024/DynaMol-Studio"
 license: MIT
 version: "0.4.1"
 date-released: "2026-12-26"

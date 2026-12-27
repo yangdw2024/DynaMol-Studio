@@ -11,4 +11,4 @@ version = "0.4.1"
 edition = "2021"
 authors = ["YangDewu"]
 license = "MIT"
-repository = "https://github.com/yangdw2024/GROMACS-Studio"
+repository = "https://github.com/yangdw2024/DynaMol-Studio"

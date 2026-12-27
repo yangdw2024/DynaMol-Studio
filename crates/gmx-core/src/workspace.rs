@@ -25,7 +25,7 @@ pub fn app_state_base_dir() -> Option<PathBuf> {
     {
         std::env::var_os("LOCALAPPDATA")
             .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(|base| PathBuf::from(base).join("GROMACS-Studio"))
+            .map(|base| PathBuf::from(base).join("DynaMol-Studio"))
     }
     #[cfg(not(windows))]
     {
@@ -251,7 +251,7 @@ fn hoist_itp_atomtypes_if_mixed(top_dir: &Path, itp_rel_clean: &str) -> Result<b
                 has_atomtypes = true;
                 if !inserted_hoist_note {
                     stripped_lines.push(
-                        "; [ atomtypes ] automatically hoisted to studio_atomtypes.itp by GROMACS-Studio"
+                        "; [ atomtypes ] automatically hoisted to studio_atomtypes.itp by DynaMol-Studio"
                             .to_string(),
                     );
                     inserted_hoist_note = true;
@@ -310,7 +310,7 @@ fn hoist_itp_atomtypes_if_mixed(top_dir: &Path, itp_rel_clean: &str) -> Result<b
     }
 
     let mut shared_out = String::from(
-        "; Consolidated ligand/polymer [ atomtypes ] managed by GROMACS-Studio\n[ atomtypes ]\n",
+        "; Consolidated ligand/polymer [ atomtypes ] managed by DynaMol-Studio\n[ atomtypes ]\n",
     );
     for e in shared_entries {
         shared_out.push_str(&e);

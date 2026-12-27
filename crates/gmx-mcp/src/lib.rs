@@ -1008,7 +1008,7 @@ impl GmxMcpServer {
     }
 
     #[tool(
-        description = "Export or inspect a zero-drive-path portable dynamol.run_bundle.v1 directory (bundle.json + workflow.json + outputs/) for seamless MolForge / GROMACS-Studio / DynaMol interoperability."
+        description = "Export or inspect a zero-drive-path portable dynamol.run_bundle.v1 directory (bundle.json + workflow.json + outputs/) for seamless MolForge / DynaMol-Studio / DynaMol interoperability."
     )]
     async fn manage_dynamol_run_bundle(
         &self,
@@ -1306,7 +1306,7 @@ impl ServerHandler for GmxMcpServer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo {
             instructions: Some(
-                "GROMACS-Studio Dual-Engine MCP Server (GROMACS + DynaMol): inspect workspaces & .xtc binary trajectories, seed built-in OPV demo boxes, audit/tune MDP GPU sync bottlenecks, manage dynamol.run_bundle.v1 packages, enforce physical equilibration gates & -maxwarn 0 policies, stream telemetry.jsonl/md.log, and export molnova.scene.v1 600 DPI 3D rendering bundles."
+                "DynaMol-Studio Dual-Engine MCP Server (GROMACS + DynaMol): inspect workspaces & .xtc binary trajectories, seed built-in OPV demo boxes, audit/tune MDP GPU sync bottlenecks, manage dynamol.run_bundle.v1 packages, enforce physical equilibration gates & -maxwarn 0 policies, stream telemetry.jsonl/md.log, and export molnova.scene.v1 600 DPI 3D rendering bundles."
                     .into(),
             ),
             capabilities: ServerCapabilities::builder().enable_tools().build(),

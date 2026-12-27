@@ -348,7 +348,7 @@ export async function buildMmpbsaIn(cfg: MmpbsaConfig): Promise<string> {
     if (await isHeadlessDaemonAvailable()) {
       return invokeDaemonRpc<string>("build_mmpbsa_in_cmd", { cfg });
     }
-    return `&general\nsys_name="GROMACS-Studio-MMPBSA",\nstartframe=${cfg.startframe},\nendframe=${cfg.endframe},\ninterval=${cfg.interval},\ntemperature=${(cfg.temperature ?? 298.15).toFixed(2)},\n/\n`;
+    return `&general\nsys_name="DynaMol-Studio-MMPBSA",\nstartframe=${cfg.startframe},\nendframe=${cfg.endframe},\ninterval=${cfg.interval},\ntemperature=${(cfg.temperature ?? 298.15).toFixed(2)},\n/\n`;
   }
   return invoke("build_mmpbsa_in_cmd", { cfg });
 }
@@ -1284,7 +1284,7 @@ export async function buildDiagnosticPrompt(params: {
         ? "请基于遥测给出下一阶段参数优化与 -cpi -append 续跑建议。"
         : "请诊断当前模拟执行状态与异常告警，区分退出码 0 与物理收敛。";
     return [
-      "# GROMACS-Studio 模拟诊断请求（浏览器预览打包）",
+      "# DynaMol-Studio 模拟诊断请求（浏览器预览打包）",
       "",
       `## 诊断目标\n${header}`,
       "",
