@@ -346,14 +346,80 @@ pub fn inspect_dynamol_run_bundle(work_dir: &Path) -> Result<Option<DynamolRunBu
         return Ok(None);
     }
     let raw = read_text_file_bounded(&p, MAX_TEXT_READ_BYTES)?;
-    let parsed: DynamolRunBundle = serde_json::from_str(&raw)?;
-    if parsed.schema != "dynamol.run_bundle.v1" {
+    let val: serde_json::Value = serde_json::from_str(&raw)?;
+    let schema = val
+        .get("schema")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if schema != "dynamol.run_bundle.v1" {
         return Err(CoreError::Validation(format!(
             "未知的 bundle.json schema: {}（期望 dynamol.run_bundle.v1）",
-            parsed.schema
+            schema
         )));
     }
-    Ok(Some(parsed))
+    if let Ok(direct) = serde_json::from_value::<DynamolRunBundle>(val.clone()) {
+        return Ok(Some(direct));
+    }
+    // Cross-repo compatibility: also accept MolForge v0.12+ bundle.json schema seamlessly
+    let str_or = |keys: &[&str], fallback: &str| -> String {
+        for k in keys {
+            if let Some(s) = val.get(*k).and_then(|v| v.as_str()) {
+                let t = s.trim();
+                if !t.is_empty() {
+                    return t.to_string();
+                }
+            }
+        }
+        fallback.to_string()
+    };
+    let outputs = val.get("outputs");
+    let out_or = |top_key: &str, out_key: &str, fallback: &str| -> String {
+        if let Some(s) = val.get(top_key).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+            return s.trim().to_string();
+        }
+        if let Some(s) = outputs
+            .and_then(|o| o.get(out_key))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            return s.trim().to_string();
+        }
+        fallback.to_string()
+    };
+    let itp_raw = str_or(&["itp_dir", "itp"], "itp");
+    let itp_dir = if itp_raw.ends_with(".itp") {
+        Path::new(&itp_raw)
+            .parent()
+            .and_then(|pp| pp.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("itp")
+            .to_string()
+    } else {
+        itp_raw
+    };
+    let wf_opt = val
+        .get("workflow_file")
+        .or_else(|| val.get("workflow"))
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from);
+
+    Ok(Some(DynamolRunBundle {
+        schema,
+        engine: str_or(&["engine"], "dynamol"),
+        title: str_or(&["title", "molecule_name"], "OPV MD Run Bundle"),
+        structure_gro: str_or(&["structure_gro", "structure"], "frame.gro"),
+        topology_top: str_or(&["topology_top", "topology"], "system.top"),
+        itp_dir,
+        mdp_file: str_or(&["mdp_file", "mdp"], "md.mdp"),
+        workflow_file: wf_opt,
+        telemetry_jsonl: out_or("telemetry_jsonl", "telemetry_jsonl", "outputs/telemetry.jsonl"),
+        trajectory_out: out_or("trajectory_out", "trajectory", "outputs/traj.dmtj"),
+        molnova_scene: out_or("molnova_scene", "molnova_scene", "outputs/molnova_scene.json"),
+        created_at_utc: str_or(&["created_at_utc"], "1970-01-01T00:00:00Z"),
+    }))
 }
 
 // ── Dual-Engine Adapter (`MdEngineAdapter`: GROMACS | DynaMol) ─────────────

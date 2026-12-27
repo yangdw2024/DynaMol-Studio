@@ -109,16 +109,48 @@ async fn main() -> anyhow::Result<()> {
 
 async fn handle_connection(mut stream: TcpStream, cfg: Arc<DaemonConfig>) -> anyhow::Result<()> {
     let mut buf = vec![0u8; 262_144];
-    let n = stream.read(&mut buf).await?;
-    if n == 0 {
-        return Ok(());
+    let mut total = 0usize;
+    let mut hdr_end_opt: Option<usize> = None;
+    let mut expected_body_len: usize = 0;
+
+    loop {
+        if total >= buf.len() {
+            break;
+        }
+        let n = stream.read(&mut buf[total..]).await?;
+        if n == 0 {
+            if total == 0 {
+                return Ok(());
+            }
+            break;
+        }
+        total += n;
+        if hdr_end_opt.is_none() {
+            if let Some(pos) = buf[..total].windows(4).position(|w| w == b"\r\n\r\n") {
+                hdr_end_opt = Some(pos);
+                let hdrs = String::from_utf8_lossy(&buf[..pos]);
+                for ln in hdrs.lines() {
+                    if let Some((k, v)) = ln.split_once(':') {
+                        if k.trim().eq_ignore_ascii_case("content-length") {
+                            expected_body_len = v.trim().parse::<usize>().unwrap_or(0);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(he) = hdr_end_opt {
+            if total >= he + 4 + expected_body_len {
+                break;
+            }
+        }
     }
-    let raw = &buf[..n];
-    let Some(hdr_end) = raw.windows(4).position(|w| w == b"\r\n\r\n") else {
+    let raw = &buf[..total];
+    let Some(hdr_end) = hdr_end_opt else {
         return write_http(&mut stream, 400, "application/json", b"{\"error\":\"bad request\"}").await;
     };
     let hdr_text = String::from_utf8_lossy(&raw[..hdr_end]);
-    let body_bytes = &raw[hdr_end + 4..];
+    let body_end = (hdr_end + 4 + expected_body_len).min(raw.len());
+    let body_bytes = &raw[hdr_end + 4..body_end];
 
     let mut lines = hdr_text.lines();
     let req_line = lines.next().unwrap_or("");
