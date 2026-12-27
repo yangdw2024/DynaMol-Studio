@@ -1,14 +1,23 @@
 {
   "name": "@yangdw2024/gromacs-studio",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Next-generation GROMACS Studio desktop workbench UI (Tauri 2 + React 19 + Dockview + WebGL/ECharts)",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "gromacs-studio": "bin/gmx-mcp.js",
+    "gmx-mcp": "bin/gmx-mcp.js",
+    "gmx-studio-daemon": "bin/gmx-studio-daemon.js"
+  },
   "files": [
+    "bin/",
     "dist/",
     "README.md",
     "LICENSE"
   ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yangdw2024/GROMACS-Studio.git"

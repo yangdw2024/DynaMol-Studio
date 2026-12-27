@@ -30,11 +30,16 @@ impl Drop for ActiveRunGuard {
     fn drop(&mut self) {
         if !self.finished {
             let mut job = lock_unpoisoned(&self.job);
-            if matches!(job.snapshot.status, JobStatus::Running | JobStatus::Cancelling) {
+            if matches!(
+                job.snapshot.status,
+                JobStatus::Running | JobStatus::Cancelling
+            ) {
                 job.snapshot.status = JobStatus::Failed;
                 job.snapshot.finished_at = Some(Utc::now().to_rfc3339());
                 if job.snapshot.error.is_none() {
-                    job.snapshot.error = Some("Job task terminated unexpectedly; cleaned up by ActiveRunGuard.".into());
+                    job.snapshot.error = Some(
+                        "Job task terminated unexpectedly; cleaned up by ActiveRunGuard.".into(),
+                    );
                 }
                 job.cancel = None;
                 if let Some(ref dir) = job.state_dir {
@@ -266,7 +271,9 @@ impl Jobs {
         if let Some(ref dir) = self.state_dir {
             let log_path = dir.join(id).join("logs.jsonl");
             if log_path.is_file() {
-                if let Ok(content) = crate::text::read_text_file_bounded(&log_path, crate::text::MAX_TEXT_READ_BYTES) {
+                if let Ok(content) =
+                    crate::text::read_text_file_bounded(&log_path, crate::text::MAX_TEXT_READ_BYTES)
+                {
                     let logs: Vec<JobLog> = content
                         .lines()
                         .filter_map(|line| serde_json::from_str::<JobLog>(line).ok())
@@ -368,7 +375,10 @@ async fn run(
             let note = if kind == "local" {
                 None
             } else {
-                Some("已终止本地 WSL/SSH 代理进程；若远端已启动脱离会话的作业，请登录远端核查。".into())
+                Some(
+                    "已终止本地 WSL/SSH 代理进程；若远端已启动脱离会话的作业，请登录远端核查。"
+                        .into(),
+                )
             };
             result = (JobStatus::Cancelled, None, note);
             break;
@@ -395,8 +405,7 @@ async fn run(
         }
         for (k, v) in &spec.env {
             if !k.is_empty()
-                && k.bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 && !v.contains('\0')
             {
                 command.env(k, v);
@@ -592,11 +601,15 @@ fn load_snapshot_from_disk(state_dir: &Path, id: &str) -> Option<JobSnapshot> {
     let content = std::fs::read_to_string(path).ok()?;
     let mut snap: JobSnapshot = serde_json::from_str(&content).ok()?;
     // Reconcile orphaned running/cancelling jobs from a previous process
-    if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling) && snap.finished_at.is_none() {
+    if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling)
+        && snap.finished_at.is_none()
+    {
         snap.status = JobStatus::ConnectionLost;
         snap.finished_at = Some(Utc::now().to_rfc3339());
         if snap.error.is_none() {
-            snap.error = Some("Process exited or restarted before job completion; reconciled from disk.".into());
+            snap.error = Some(
+                "Process exited or restarted before job completion; reconciled from disk.".into(),
+            );
         }
     }
     Some(snap)
@@ -683,20 +696,29 @@ mod tests {
 
     #[test]
     fn parses_md_and_em_step_progress_and_convergence() {
-        assert_eq!(parse_gromacs_step("step 20, remaining wall clock time: 0 s"), Some(20));
+        assert_eq!(
+            parse_gromacs_step("step 20, remaining wall clock time: 0 s"),
+            Some(20)
+        );
         assert_eq!(parse_gromacs_step("step 42"), Some(42));
         assert_eq!(
-            parse_gromacs_step("Step=   20, Dmax= 2.3e-02 nm, Epot= -1.86637e+04 Fmax= 8.08638e+03, atom= 7"),
+            parse_gromacs_step(
+                "Step=   20, Dmax= 2.3e-02 nm, Epot= -1.86637e+04 Fmax= 8.08638e+03, atom= 7"
+            ),
             Some(20)
         );
         assert_eq!(parse_gromacs_step("Reading file em.tpr"), None);
 
-        assert!(detect_convergence("Steepest Descents converged to Fmax < 10 in 123 steps")
-            .unwrap()
-            .starts_with("converged:"));
-        assert!(detect_convergence("Steepest Descents did not converge to Fmax < 10 in 21 steps.")
-            .unwrap()
-            .starts_with("not_converged:"));
+        assert!(
+            detect_convergence("Steepest Descents converged to Fmax < 10 in 123 steps")
+                .unwrap()
+                .starts_with("converged:")
+        );
+        assert!(
+            detect_convergence("Steepest Descents did not converge to Fmax < 10 in 21 steps.")
+                .unwrap()
+                .starts_with("not_converged:")
+        );
     }
 
     #[test]

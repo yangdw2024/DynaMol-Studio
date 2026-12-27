@@ -267,9 +267,8 @@ pub fn convert_windows_path_to_wsl(win_path: &str) -> Result<String, CoreError> 
     }
     let normalized = win_path.trim().replace('\\', "/");
     static WIN_DRIVE_RE: OnceLock<Regex> = OnceLock::new();
-    let re = WIN_DRIVE_RE.get_or_init(|| {
-        Regex::new(r"^([A-Za-z]):(?:/(.*))?$").unwrap_or_else(|_| unreachable!())
-    });
+    let re = WIN_DRIVE_RE
+        .get_or_init(|| Regex::new(r"^([A-Za-z]):(?:/(.*))?$").unwrap_or_else(|_| unreachable!()));
     if let Some(caps) = re.captures(&normalized) {
         let drive = caps[1].to_lowercase();
         let rest = caps
@@ -305,7 +304,10 @@ pub fn build_wsl_command(
         parts.push(format!("source {}", posix_shell_quote(script.trim())));
     } else if !gromacs_root.trim().is_empty() {
         let bin_dir = format!("{}/bin", gromacs_root.trim_end_matches('/'));
-        parts.push(format!("export PATH={}:\"$PATH\"", posix_shell_quote(&bin_dir)));
+        parts.push(format!(
+            "export PATH={}:\"$PATH\"",
+            posix_shell_quote(&bin_dir)
+        ));
     }
     if let Some(wd) = work_dir.filter(|w| !w.trim().is_empty()) {
         let wsl_wd = convert_windows_path_to_wsl(wd)?;
@@ -433,7 +435,10 @@ pub fn build_remote_cluster_probe_cmd(
     ];
     if let Some(env_s) = remote_env_script.filter(|s| !s.trim().is_empty()) {
         let clean = validate_remote_path(env_s, "远端 GMXRC 脚本")?;
-        lines.push(format!("source {} 2>/dev/null || true", posix_shell_quote(&clean)));
+        lines.push(format!(
+            "source {} 2>/dev/null || true",
+            posix_shell_quote(&clean)
+        ));
     }
     lines.push(
         r#"SCHEDULER="none"
@@ -547,7 +552,10 @@ pub fn build_scheduler_submit_cmd(
     if let Some(cd_stmt) = format_remote_cd(remote_workdir)? {
         parts.push(cd_stmt);
     }
-    parts.push(format!("{submit_bin} -- {}", posix_shell_quote(&clean_script)));
+    parts.push(format!(
+        "{submit_bin} -- {}",
+        posix_shell_quote(&clean_script)
+    ));
     build_ssh_script_command(
         host,
         port,
@@ -700,7 +708,10 @@ pub fn build_slurm_sbatch_script(cfg: &SlurmJobConfig) -> String {
         lines.push(format!("source {}", posix_shell_quote(env_s.trim())));
     }
     if !cfg.remote_workdir.trim().is_empty() {
-        lines.push(format!("cd -- {}", posix_shell_quote(cfg.remote_workdir.trim())));
+        lines.push(format!(
+            "cd -- {}",
+            posix_shell_quote(cfg.remote_workdir.trim())
+        ));
     }
     for cmd in &cfg.commands {
         let mut tokens = vec![posix_shell_quote(&cmd.program)];
@@ -768,12 +779,39 @@ mod tests {
         let stdin = probe.stdin.unwrap();
         assert!(stdin.contains("sbatch") && stdin.contains("qstat"));
 
-        assert!(build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "slurm", "12345").is_ok());
-        assert!(build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "sge", "9876").is_ok());
-        assert!(build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "pbs", "42[1]").is_ok());
-        assert!(build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "slurm", "123; rm -rf /").is_err());
-        assert!(build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "slurm", "-u all").is_err());
-        assert!(build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "direct", "123").is_err());
+        assert!(
+            build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "slurm", "12345")
+                .is_ok()
+        );
+        assert!(
+            build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "sge", "9876").is_ok()
+        );
+        assert!(
+            build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "pbs", "42[1]")
+                .is_ok()
+        );
+        assert!(build_scheduler_cancel_cmd(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "slurm",
+            "123; rm -rf /"
+        )
+        .is_err());
+        assert!(build_scheduler_cancel_cmd(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "slurm",
+            "-u all"
+        )
+        .is_err());
+        assert!(
+            build_scheduler_cancel_cmd("hpc.example.org", 22, "alice", None, "direct", "123")
+                .is_err()
+        );
     }
 
     #[test]
@@ -796,14 +834,61 @@ mod tests {
         assert!(dest.ends_with("md.log"));
 
         // Reject traversal in remote path and local filename
-        assert!(build_scp_pull_command("hpc.example.org", 22, "alice", None, "/scratch/../../etc/shadow", &dir, "md.log").is_err());
-        assert!(build_scp_pull_command("hpc.example.org", 22, "alice", None, "/scratch/md.log", &dir, "../evil.log").is_err());
+        assert!(build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/../../etc/shadow",
+            &dir,
+            "md.log"
+        )
+        .is_err());
+        assert!(build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/md.log",
+            &dir,
+            "../evil.log"
+        )
+        .is_err());
         // Reject disallowed extensions
-        assert!(build_scp_pull_command("hpc.example.org", 22, "alice", None, "/scratch/evil.sh", &dir, "evil.sh").is_err());
-        assert!(build_scp_pull_command("hpc.example.org", 22, "alice", None, "/scratch/md.log", &dir, "md.exe").is_err());
+        assert!(build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/evil.sh",
+            &dir,
+            "evil.sh"
+        )
+        .is_err());
+        assert!(build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/md.log",
+            &dir,
+            "md.exe"
+        )
+        .is_err());
         // Reject tail of non-allowlisted file
-        assert!(build_remote_tail_cmd("hpc.example.org", 22, "alice", None, "/etc/passwd", 4096).is_err());
-        assert!(build_remote_tail_cmd("hpc.example.org", 22, "alice", None, "/scratch/md.log", 999_999_999).is_ok());
+        assert!(
+            build_remote_tail_cmd("hpc.example.org", 22, "alice", None, "/etc/passwd", 4096)
+                .is_err()
+        );
+        assert!(build_remote_tail_cmd(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/md.log",
+            999_999_999
+        )
+        .is_ok());
 
         // Backup-before-overwrite test
         let existing = dir.join("md.log");

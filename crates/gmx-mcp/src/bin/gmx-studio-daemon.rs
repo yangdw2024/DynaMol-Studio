@@ -8,9 +8,10 @@ use std::sync::Arc;
 
 use gmx_core::{
     autotuner::{
-        build_20ps_benchmark_plan, build_smart_resume_command, build_windows_scratch_staging_script,
-        check_binary_trajectory_integrity, evaluate_equilibration_gate, lint_and_tune_mdp,
-        list_opv_workflow_templates, plan_dual_gpu_concurrency, probe_host_hardware_and_gmx,
+        build_20ps_benchmark_plan, build_smart_resume_command,
+        build_windows_scratch_staging_script, check_binary_trajectory_integrity,
+        evaluate_equilibration_gate, lint_and_tune_mdp, list_opv_workflow_templates,
+        plan_dual_gpu_concurrency, probe_host_hardware_and_gmx,
     },
     ecosystem::{
         build_cloud_muse_script, build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
@@ -21,7 +22,9 @@ use gmx_core::{
     runner::detect_existing_sa_loops,
     telemetry::read_md_telemetry_incremental,
     text::probe_environment,
-    validation::{load_structure_for_3d, parse_gro_preview, validate_gro_structure, validate_md_log},
+    validation::{
+        load_structure_for_3d, parse_gro_preview, validate_gro_structure, validate_md_log,
+    },
     xvg::parse_xvg_file,
 };
 use serde::Deserialize;
@@ -46,7 +49,9 @@ async fn main() -> anyhow::Result<()> {
     let mut host = "127.0.0.1".to_string();
     let mut port: u16 = 18430;
     let mut dist_dir = PathBuf::from("dist");
-    let mut auth_token = std::env::var("GMX_STUDIO_TOKEN").ok().filter(|s| !s.is_empty());
+    let mut auth_token = std::env::var("GMX_STUDIO_TOKEN")
+        .ok()
+        .filter(|s| !s.is_empty());
     let mut allow_lan = false;
 
     let argv: Vec<String> = std::env::args().skip(1).collect();
@@ -146,7 +151,13 @@ async fn handle_connection(mut stream: TcpStream, cfg: Arc<DaemonConfig>) -> any
     }
     let raw = &buf[..total];
     let Some(hdr_end) = hdr_end_opt else {
-        return write_http(&mut stream, 400, "application/json", b"{\"error\":\"bad request\"}").await;
+        return write_http(
+            &mut stream,
+            400,
+            "application/json",
+            b"{\"error\":\"bad request\"}",
+        )
+        .await;
     };
     let hdr_text = String::from_utf8_lossy(&raw[..hdr_end]);
     let body_end = (hdr_end + 4 + expected_body_len).min(raw.len());
@@ -163,7 +174,8 @@ async fn handle_connection(mut stream: TcpStream, cfg: Arc<DaemonConfig>) -> any
             let authed = lines.clone().any(|l| {
                 if let Some((k, v)) = l.split_once(':') {
                     k.trim().eq_ignore_ascii_case("authorization")
-                        && v.trim().strip_prefix("Bearer ").map(str::trim) == Some(expected.as_str())
+                        && v.trim().strip_prefix("Bearer ").map(str::trim)
+                            == Some(expected.as_str())
                 } else {
                     false
                 }
@@ -213,10 +225,12 @@ async fn handle_connection(mut stream: TcpStream, cfg: Arc<DaemonConfig>) -> any
         let rel = url_path.trim_start_matches('/');
         let target_rel = if rel.is_empty() { "index.html" } else { rel };
         let rel_path = Path::new(target_rel);
-        if rel_path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::Prefix(_) | Component::RootDir))
-        {
+        if rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::Prefix(_) | Component::RootDir
+            )
+        }) {
             return write_http(&mut stream, 403, "text/plain", b"Forbidden").await;
         }
         let candidate = cfg.dist_dir.join(rel_path);
@@ -237,7 +251,9 @@ async fn handle_connection(mut stream: TcpStream, cfg: Arc<DaemonConfig>) -> any
 fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
     let str_arg = |k: &str| args.get(k).and_then(|v| v.as_str()).unwrap_or("");
     match cmd {
-        "probe_environment_cmd" => serde_json::to_value(probe_environment()).map_err(|e| e.to_string()),
+        "probe_environment_cmd" => {
+            serde_json::to_value(probe_environment()).map_err(|e| e.to_string())
+        }
         "probe_host_hardware_cmd" => {
             let bin = args.get("gmxBin").and_then(|v| v.as_str());
             serde_json::to_value(probe_host_hardware_and_gmx(bin)).map_err(|e| e.to_string())
@@ -260,19 +276,28 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
             }))
         }
         "parse_gro_preview_cmd" => {
-            let max_a = args.get("maxAtoms").and_then(|v| v.as_u64()).unwrap_or(6000) as usize;
+            let max_a = args
+                .get("maxAtoms")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(6000) as usize;
             parse_gro_preview(Path::new(str_arg("groPath")), max_a)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "load_structure_3d_cmd" => {
-            let max_s = args.get("maxSolventAtoms").and_then(|v| v.as_u64()).unwrap_or(4500) as usize;
+            let max_s = args
+                .get("maxSolventAtoms")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(4500) as usize;
             load_structure_for_3d(Path::new(str_arg("path")), max_s)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "parse_xvg_cmd" => {
-            let max_p = args.get("maxPoints").and_then(|v| v.as_u64()).unwrap_or(2000) as usize;
+            let max_p = args
+                .get("maxPoints")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(2000) as usize;
             parse_xvg_file(Path::new(str_arg("xvgPath")), max_p)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
@@ -291,7 +316,10 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "lint_and_tune_mdp_cmd" => {
-            let threads = args.get("cpuThreads").and_then(|v| v.as_u64()).unwrap_or(16) as usize;
+            let threads = args
+                .get("cpuThreads")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(16) as usize;
             let has_gpu = args.get("hasGpu").and_then(|v| v.as_bool()).unwrap_or(true);
             serde_json::to_value(lint_and_tune_mdp(str_arg("mdpText"), threads, has_gpu))
                 .map_err(|e| e.to_string())
@@ -302,7 +330,9 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
             str_arg("groFile"),
             str_arg("topFile"),
             args.get("dtPs").and_then(|v| v.as_f64()).unwrap_or(0.002),
-            args.get("cpuThreads").and_then(|v| v.as_u64()).unwrap_or(16) as usize,
+            args.get("cpuThreads")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(16) as usize,
             None,
         )
         .map_err(|e| e.to_string())
@@ -311,17 +341,27 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
             str_arg("gmxBin"),
             str_arg("deffnmA"),
             str_arg("deffnmB"),
-            args.get("cpuThreads").and_then(|v| v.as_u64()).unwrap_or(16) as usize,
-            args.get("totalVramMib").and_then(|v| v.as_u64()).unwrap_or(8192),
-            args.get("singleJobVramMib").and_then(|v| v.as_u64()).unwrap_or(1500),
-            args.get("gpuTempC").and_then(|v| v.as_f64()).unwrap_or(55.0),
+            args.get("cpuThreads")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(16) as usize,
+            args.get("totalVramMib")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(8192),
+            args.get("singleJobVramMib")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1500),
+            args.get("gpuTempC")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(55.0),
             None,
         )
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
-        "check_binary_integrity_cmd" => check_binary_trajectory_integrity(Path::new(str_arg("filePath")))
-            .map_err(|e| e.to_string())
-            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
+        "check_binary_integrity_cmd" => {
+            check_binary_trajectory_integrity(Path::new(str_arg("filePath")))
+                .map_err(|e| e.to_string())
+                .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
         "build_smart_resume_cmd" => {
             let eng = MdEngineKind::parse_opt(args.get("engine").and_then(|v| v.as_str()))
                 .map_err(|e| e.to_string())?;
@@ -344,21 +384,31 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
         .map(Value::String)
         .map_err(|e| e.to_string()),
         "evaluate_equilibration_gate_cmd" => {
-            let t_ref = args.get("targetTempK").and_then(|v| v.as_f64()).unwrap_or(300.0);
-            let fmax = args.get("maxFmax").and_then(|v| v.as_f64()).unwrap_or(1000.0);
+            let t_ref = args
+                .get("targetTempK")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(300.0);
+            let fmax = args
+                .get("maxFmax")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1000.0);
             let snap = read_md_telemetry_incremental(Path::new(str_arg("logPath")), 0, Some(t_ref))
                 .map_err(|e| e.to_string())?;
-            serde_json::to_value(evaluate_equilibration_gate(str_arg("stage"), &snap, t_ref, fmax))
-                .map_err(|e| e.to_string())
+            serde_json::to_value(evaluate_equilibration_gate(
+                str_arg("stage"),
+                &snap,
+                t_ref,
+                fmax,
+            ))
+            .map_err(|e| e.to_string())
         }
         "list_opv_workflow_templates_cmd" => {
             serde_json::to_value(list_opv_workflow_templates()).map_err(|e| e.to_string())
         }
         "export_run_bundle_cmd" => {
-            let req: RunBundleExportRequest = serde_json::from_value(
-                args.get("req").cloned().unwrap_or(Value::Null),
-            )
-            .map_err(|e| e.to_string())?;
+            let req: RunBundleExportRequest =
+                serde_json::from_value(args.get("req").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| e.to_string())?;
             export_dynamol_run_bundle(Path::new(str_arg("workDir")), &req)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
@@ -367,10 +417,9 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
             .map_err(|e| e.to_string())
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "build_dual_engine_md_cmd" => {
-            let req: DualEngineRunRequest = serde_json::from_value(
-                args.get("req").cloned().unwrap_or(Value::Null),
-            )
-            .map_err(|e| e.to_string())?;
+            let req: DualEngineRunRequest =
+                serde_json::from_value(args.get("req").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| e.to_string())?;
             let wd = args.get("workDir").and_then(|v| v.as_str()).map(Path::new);
             build_dual_engine_md_commands(&req, wd)
                 .map_err(|e| e.to_string())
@@ -389,19 +438,17 @@ fn dispatch_rpc(cmd: &str, args: &Value) -> Result<Value, String> {
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "build_cloud_muse_script_cmd" => {
-            let cmds: Vec<gmx_core::runner::CommandSpec> = serde_json::from_value(
-                args.get("commands").cloned().unwrap_or_else(|| json!([])),
-            )
-            .map_err(|e| e.to_string())?;
+            let cmds: Vec<gmx_core::runner::CommandSpec> =
+                serde_json::from_value(args.get("commands").cloned().unwrap_or_else(|| json!([])))
+                    .map_err(|e| e.to_string())?;
             build_cloud_muse_script(str_arg("jobName"), str_arg("gpuTier"), &cmds)
                 .map(Value::String)
                 .map_err(|e| e.to_string())
         }
         "export_molnova_scene_cmd" => {
-            let req: MolnovaSceneRequest = serde_json::from_value(
-                args.get("req").cloned().unwrap_or(Value::Null),
-            )
-            .map_err(|e| e.to_string())?;
+            let req: MolnovaSceneRequest =
+                serde_json::from_value(args.get("req").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| e.to_string())?;
             let (p, scene) = export_molnova_scene_file(Path::new(str_arg("workDir")), &req)
                 .map_err(|e| e.to_string())?;
             Ok(json!({

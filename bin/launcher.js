@@ -1,0 +1,184 @@
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PKG_ROOT = path.resolve(__dirname, "..");
+
+function readPackageVersion() {
+  const pkgJsonPath = path.join(PKG_ROOT, "package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+  return pkg.version;
+}
+
+function resolvePlatformTarget() {
+  const platform = process.platform;
+  const arch = process.arch;
+  if (platform === "win32" && arch === "x64") {
+    return { target: "x86_64-pc-windows-msvc", ext: ".exe", archiveExt: "zip" };
+  }
+  if (platform === "linux" && arch === "x64") {
+    return { target: "x86_64-unknown-linux-gnu", ext: "", archiveExt: "tar.gz" };
+  }
+  if (platform === "darwin" && arch === "arm64") {
+    return { target: "aarch64-apple-darwin", ext: "", archiveExt: "tar.gz" };
+  }
+  if (platform === "darwin" && arch === "x64") {
+    return { target: "x86_64-apple-darwin", ext: "", archiveExt: "tar.gz" };
+  }
+  throw new Error(
+    `Unsupported platform/arch (${platform}/${arch}). Supported targets: win32-x64, linux-x64, darwin-arm64, darwin-x64.`
+  );
+}
+
+function resolveCacheBaseDir() {
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    return path.join(localAppData, "GROMACS-Studio", "bin");
+  }
+  const xdgCache = process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
+  return path.join(xdgCache, "gromacs-studio", "bin");
+}
+
+async function downloadFile(url, destPath) {
+  const res = await fetch(url, {
+    redirect: "follow",
+    headers: { "User-Agent": "gromacs-studio-npx-launcher" },
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`HTTP ${res.status} (${res.statusText}) while downloading ${url}`);
+  }
+  const tmpPath = `${destPath}.part-${process.pid}`;
+  try {
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmpPath));
+    fs.renameSync(tmpPath, destPath);
+  } catch (err) {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
+}
+
+function extractArchive(archivePath, outDir, archiveExt) {
+  fs.mkdirSync(outDir, { recursive: true });
+  if (archiveExt === "tar.gz") {
+    const r = spawnSync("tar", ["-xzf", archivePath, "-C", outDir], { stdio: ["ignore", "ignore", "pipe"] });
+    if (r.status !== 0) {
+      throw new Error(`tar extraction failed: ${(r.stderr || "").toString().trim()}`);
+    }
+  } else {
+    const psCmd = `Expand-Archive -LiteralPath '${archivePath.replace(/'/g, "''")}' -DestinationPath '${outDir.replace(/'/g, "''")}' -Force`;
+    const r = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", psCmd], {
+      stdio: ["ignore", "ignore", "pipe"],
+    });
+    if (r.status !== 0) {
+      throw new Error(`Expand-Archive failed: ${(r.stderr || "").toString().trim()}`);
+    }
+  }
+}
+
+async function ensureBinary(binName) {
+  const envKey = binName === "gmx-studio-daemon" ? "GMX_STUDIO_DAEMON_BIN" : "GMX_MCP_BIN";
+  const envOverride = process.env[envKey];
+  if (envOverride && fs.existsSync(envOverride)) {
+    return envOverride;
+  }
+
+  const { target, ext, archiveExt } = resolvePlatformTarget();
+  const fileName = `${binName}${ext}`;
+
+  // Prefer local Cargo workspace build when developing inside the repository
+  const localRelease = path.join(PKG_ROOT, "target", "release", fileName);
+  if (fs.existsSync(localRelease)) {
+    return localRelease;
+  }
+  const localTargetRelease = path.join(PKG_ROOT, "target", target, "release", fileName);
+  if (fs.existsSync(localTargetRelease)) {
+    return localTargetRelease;
+  }
+
+  const version = readPackageVersion();
+  const tag = `v${version}`;
+  const pkgStem = `gromacs-studio-mcp-${tag}-${target}`;
+  const versionCacheDir = path.join(resolveCacheBaseDir(), tag, target);
+  const cachedBin = path.join(versionCacheDir, pkgStem, fileName);
+
+  if (fs.existsSync(cachedBin)) {
+    return cachedBin;
+  }
+
+  fs.mkdirSync(versionCacheDir, { recursive: true });
+  const archiveName = `${pkgStem}.${archiveExt}`;
+  const archivePath = path.join(versionCacheDir, archiveName);
+  const releaseUrl = `https://github.com/yangdw2024/GROMACS-Studio/releases/download/${tag}/${archiveName}`;
+
+  // All diagnostic messages MUST go to stderr so MCP JSON-RPC stdout stays clean
+  process.stderr.write(`[gromacs-studio] Downloading ${archiveName} from GitHub Releases (${tag})...\n`);
+  await downloadFile(releaseUrl, archivePath);
+  extractArchive(archivePath, versionCacheDir, archiveExt);
+  try {
+    fs.rmSync(archivePath, { force: true });
+  } catch {
+    // ignore
+  }
+
+  if (!fs.existsSync(cachedBin)) {
+    throw new Error(`Extracted archive did not contain expected binary: ${cachedBin}`);
+  }
+  if (process.platform !== "win32") {
+    fs.chmodSync(cachedBin, 0o755);
+  }
+  return cachedBin;
+}
+
+export async function runBinary(defaultBinName, rawArgs = process.argv.slice(2)) {
+  let binName = defaultBinName;
+  let forwardArgs = [...rawArgs];
+
+  if (defaultBinName === "gmx-mcp" && forwardArgs[0] === "daemon") {
+    binName = "gmx-studio-daemon";
+    forwardArgs = forwardArgs.slice(1);
+  }
+
+  if (
+    binName === "gmx-studio-daemon" &&
+    !forwardArgs.includes("--dist") &&
+    !forwardArgs.includes("-h") &&
+    !forwardArgs.includes("--help")
+  ) {
+    const bundledDist = path.join(PKG_ROOT, "dist");
+    if (fs.existsSync(path.join(bundledDist, "index.html"))) {
+      forwardArgs = ["--dist", bundledDist, ...forwardArgs];
+    }
+  }
+
+  let binPath;
+  try {
+    binPath = await ensureBinary(binName);
+  } catch (err) {
+    process.stderr.write(
+      `[gromacs-studio] Failed to prepare ${binName}: ${err instanceof Error ? err.message : String(err)}\n`
+    );
+    process.exit(1);
+  }
+
+  const child = spawn(binPath, forwardArgs, { stdio: "inherit" });
+  child.on("error", (err) => {
+    process.stderr.write(`[gromacs-studio] Failed to launch ${binPath}: ${err.message}\n`);
+    process.exit(1);
+  });
+  child.on("exit", (code, signal) => {
+    if (signal) {
+      process.kill(process.pid, signal);
+    } else {
+      process.exit(code ?? 0);
+    }
+  });
+}

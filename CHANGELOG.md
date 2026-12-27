@@ -3,6 +3,18 @@
 All notable changes to **GROMACS Studio** are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-26
+
+### Added
+- **Multi-Platform Tauri v2 & Standalone MCP Binary Release Pipeline (`.github/workflows/ci.yml` + `.github/workflows/release.yml`)**: Upgraded CI to a 3-OS matrix (`windows-latest`, `ubuntu-22.04` WebKit2GTK 4.1, `macos-latest`) with `rustfmt`, `clippy -D warnings`, and full binary linking gates; expanded automated GitHub Releases to publish 4-target Tauri desktop installers (`.msi`/`.exe`, `.deb`/`.rpm`/`.AppImage`, macOS `aarch64`/`x86_64` `.dmg`), 4-target standalone `gmx-mcp` + `gmx-studio-daemon` bundles (with pre-built Web UI `dist/`), unified `SHA256SUMS.txt`, and idempotent `npm` + optional `crates.io` publishing.
+- **Zero-Config `npx` Self-Healing CLI Launchers (`bin/launcher.js`, `bin/gmx-mcp.js`, `bin/gmx-studio-daemon.js`)**: Added ESM Node wrappers to `@yangdw2024/gromacs-studio` (`npx @yangdw2024/gromacs-studio` and `npx @yangdw2024/gromacs-studio daemon`) with MCP-safe `stderr`-only diagnostics, automatic GitHub Release binary caching, and bundled `--dist` auto-wiring.
+
+### Fixed
+- **MDP Generator Step-Count & Universal `tc-grps` Fix (`crates/gmx-core/src/mdp.rs` + `src-tauri/src/lib.rs`)**: Fixed `1000x` NVT/NPT step-count multiplication overflow (`5e8` steps) to honor caller `nsteps` (with `100 ps` default fallback), replaced hardcoded `tc-grps = Protein Non-Protein` with universal `System` default (plus multi-group `tau_t`/`ref_t` alignment via `build_simple_mdp_with_opts`) so non-protein OPV/organic topologies pass `gmx grompp`, and aligned output intervals with `MDP Performance Doctor`.
+- **Transactional SA Solvent Evaporation & `.itp` Residue Alias Verification (`crates/gmx-core/src/sa.rs`)**: Enforced upfront `.top` existence check, strict 1-to-1 `.gro` vs. `[ molecules ]` count verification, automatic `#include "*.itp"` `[ moleculetype ]` residue-to-molecule alias resolution (e.g., `CF` → `CHCl3`), duplicate `[ molecules ]` entry consolidation, and sibling-temp atomic dual-file commit.
+- **Packmol `stdin` Script Execution (`src/tabs/StructureTab.tsx`)**: Wired `packmol` tool execution to read the selected `.inp` script (or custom inline `stdin`) and pipe it cleanly into `packmol` standard input instead of spawning with empty arguments.
+- **Reproducible Binary Lockfile & Headless Daemon Framing**: Tracked `Cargo.lock` in Git and preserved full `Content-Length` HTTP body framing + MolForge `bundle.json` compatibility in `gmx-studio-daemon`.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added

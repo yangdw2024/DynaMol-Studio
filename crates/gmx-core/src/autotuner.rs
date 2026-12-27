@@ -62,7 +62,8 @@ pub fn probe_host_hardware_and_gmx(gmx_bin: Option<&str>) -> HostHardwareAudit {
             if let Some(ver_text) = run_short_probe(bin, &["--version"]) {
                 for line in ver_text.lines() {
                     let t = line.trim();
-                    if gmx_version_line.is_none() && t.to_ascii_lowercase().contains("gromacs version")
+                    if gmx_version_line.is_none()
+                        && t.to_ascii_lowercase().contains("gromacs version")
                     {
                         gmx_version_line = Some(t.to_string());
                     }
@@ -282,14 +283,18 @@ pub fn lint_and_tune_mdp(
                     key: "tcoupl".into(),
                     current_value: tc.clone(),
                     recommended_value: "V-rescale".into(),
-                    rationale: "V-rescale 具备严格正则系综动能分布，且完全支持 GPU update 驻留。".into(),
+                    rationale: "V-rescale 具备严格正则系综动能分布，且完全支持 GPU update 驻留。"
+                        .into(),
                 });
                 patches.insert("tcoupl".into(), "V-rescale".into());
             }
         }
 
         // 3. Check nstcomm
-        let nstcomm = kv.get("nstcomm").and_then(|v| v.parse::<i64>().ok()).unwrap_or(100);
+        let nstcomm = kv
+            .get("nstcomm")
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(100);
         if nstcomm > 0 && nstcomm < 100 {
             findings.push(MdpPerfFinding {
                 code: "HIGH_FREQ_NSTCOMM_SYNC".into(),
@@ -375,7 +380,10 @@ pub fn lint_and_tune_mdp(
     }
     for (k, v) in &patches {
         if !applied_keys.contains(k) {
-            out_lines.push(format!("{:<23} = {v} ; [AutoTuner added]", k.replace('-', "_")));
+            out_lines.push(format!(
+                "{:<23} = {v} ; [AutoTuner added]",
+                k.replace('-', "_")
+            ));
         }
     }
 
@@ -752,7 +760,9 @@ pub fn build_smart_resume_command(
         || clean_name.contains('/')
         || clean_name.contains('\\')
     {
-        return Err(CoreError::Validation("deffnm 必须为当前工作区内的安全前缀名".into()));
+        return Err(CoreError::Validation(
+            "deffnm 必须为当前工作区内的安全前缀名".into(),
+        ));
     }
     validate_engine_executable_path(engine.as_str(), exe_path, Some(work_dir))?;
 
@@ -942,12 +952,7 @@ pub fn evaluate_equilibration_gate(
             } else {
                 blockers.push("尚未采集到温度热力学样本。".into());
             }
-            if st == "npt"
-                && snap
-                    .alerts
-                    .iter()
-                    .any(|a| a.code == "VOLUME_COLLAPSE")
-            {
+            if st == "npt" && snap.alerts.iter().any(|a| a.code == "VOLUME_COLLAPSE") {
                 blockers.push("检出盒子体积持续单调坍缩，密度尚未平衡。".into());
             }
         }
@@ -989,8 +994,13 @@ pub fn list_opv_workflow_templates() -> Vec<OpvWorkflowTemplate> {
         OpvWorkflowTemplate {
             id: "opv_spincoat_evap".into(),
             title: "OPV 二元/三元共混旋涂溶剂挥发与热退火成膜".into(),
-            scenario: "模拟给体:受体:第三组分在 CF/CB/CN 溶剂中的气液界面挥发浓缩、微相分离与热退火结晶".into(),
-            engines_supported: vec!["dynamol (--evap-z 单次驻留事务蒸发)".into(), "gromacs (多轮 Z 轴空间删溶剂 SA)".into()],
+            scenario:
+                "模拟给体:受体:第三组分在 CF/CB/CN 溶剂中的气液界面挥发浓缩、微相分离与热退火结晶"
+                    .into(),
+            engines_supported: vec![
+                "dynamol (--evap-z 单次驻留事务蒸发)".into(),
+                "gromacs (多轮 Z 轴空间删溶剂 SA)".into(),
+            ],
             stages: vec![
                 "1. EM 软核/最速下降消碰 (Fmax < 1000)".into(),
                 "2. NVT 300 K 等容预热 (tau_t=0.1, V-rescale)".into(),
@@ -1004,7 +1014,8 @@ pub fn list_opv_workflow_templates() -> Vec<OpvWorkflowTemplate> {
                 "残余溶剂比例降至目标阈值且薄膜 Z 轴密度 ρ(z) 收敛".into(),
             ],
             downstream_deliverables: vec![
-                "ecofig.style.v1: 垂直组分密度 ρ(z)、π-π 堆积 g(r)、Herman P₂ 取向度 600 DPI 组图".into(),
+                "ecofig.style.v1: 垂直组分密度 ρ(z)、π-π 堆积 g(r)、Herman P₂ 取向度 600 DPI 组图"
+                    .into(),
                 "molnova.scene.v1: 给受体双色互穿网络 600 DPI AO 离线渲染大图".into(),
             ],
         },
@@ -1012,7 +1023,10 @@ pub fn list_opv_workflow_templates() -> Vec<OpvWorkflowTemplate> {
             id: "opv_dimer_pmf".into(),
             title: "给受体 π-π 二聚体解离自由能曲线 (Umbrella / Pull + WHAM)".into(),
             scenario: "定量表征 D-A / A-A / D-Guest 分子间结合自由能 ΔG 与最佳堆叠间距".into(),
-            engines_supported: vec!["gromacs (pull + wham)".into(), "dynamol (--umbrella + wham/mbar)".into()],
+            engines_supported: vec![
+                "gromacs (pull + wham)".into(),
+                "dynamol (--umbrella + wham/mbar)".into(),
+            ],
             stages: vec![
                 "1. 复合物盒子消碰与溶剂化平衡".into(),
                 "2. 恒速牵引 SMD 生成 0.32–2.20 nm 反应坐标窗口".into(),
@@ -1030,7 +1044,9 @@ pub fn list_opv_workflow_templates() -> Vec<OpvWorkflowTemplate> {
         OpvWorkflowTemplate {
             id: "opv_multiscale_transport".into(),
             title: "薄膜形貌 → CalChem 转移积分 Vij → DynaMol KPM-TLT 电荷输运闭环".into(),
-            scenario: "打通 MolForge → CalChem → DynaMol → MolNova 跨尺度载流子迁移率与 ToF 光电流预测".into(),
+            scenario:
+                "打通 MolForge → CalChem → DynaMol → MolNova 跨尺度载流子迁移率与 ToF 光电流预测"
+                    .into(),
             engines_supported: vec!["dynamol (analyze + transport)".into()],
             stages: vec![
                 "1. 干膜平衡轨迹抽帧提取共轭骨架 π-π 邻接对".into(),

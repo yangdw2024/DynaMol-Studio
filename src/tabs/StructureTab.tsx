@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Boxes, CheckCircle2, Eye, FileCheck2, Play, Terminal } from "lucide-react";
 import type { CommandSpec, Language, ValidationResult } from "../types/gromacs";
-import { validateGro, validateLog } from "../services/tauriBridge";
+import { readFile, validateGro, validateLog } from "../services/tauriBridge";
 import { FilePathInput } from "../components/FilePathInput";
 
 interface StructureTabProps {
@@ -63,13 +63,19 @@ export const StructureTab: React.FC<StructureTabProps> = ({
   };
 
   const buildCurrentSpec = (): CommandSpec => {
+    const extraTokens = extraArgs.split(/\s+/).filter(Boolean);
     if (selectedTool.key === "packmol") {
-      return { program: "packmol", args: [], stdin: null, description: `Packmol (${inFile})` };
+      return {
+        program: "packmol",
+        args: extraTokens,
+        stdin: stdinText.trim() ? `${stdinText.trim()}\n` : null,
+        description: `Packmol (${inFile.trim() || "packmol.inp"})`,
+      };
     }
     const args: string[] = [selectedTool.key];
     if (inFile.trim() && selectedTool.inFlag) args.push(selectedTool.inFlag, inFile.trim());
     if (selectedTool.needsOut && outFile.trim() && selectedTool.outFlag) args.push(selectedTool.outFlag, outFile.trim());
-    args.push(...extraArgs.split(/\s+/).filter(Boolean));
+    args.push(...extraTokens);
     return {
       program: gmxBin,
       args,
@@ -79,6 +85,41 @@ export const StructureTab: React.FC<StructureTabProps> = ({
   };
 
   const spec = buildCurrentSpec();
+
+  const handleRunCurrentTool = async () => {
+    if (selectedTool.key !== "packmol") {
+      onExecuteCommands([spec]);
+      return;
+    }
+    if (spec.stdin) {
+      onExecuteCommands([spec]);
+      return;
+    }
+    const targetInp = inFile.trim();
+    if (!targetInp) {
+      onLog("stderr", "Packmol 执行失败：请指定输入脚本文件（如 packmol.inp）");
+      return;
+    }
+    const fullInpPath =
+      /^[a-zA-Z]:[\\/]/.test(targetInp) || targetInp.startsWith("/")
+        ? targetInp
+        : `${workDir.replace(/[\\/]+$/, "")}/${targetInp}`;
+    try {
+      const inpContent = await readFile(fullInpPath);
+      if (!inpContent.trim()) {
+        onLog("stderr", `Packmol 输入脚本为空: ${fullInpPath}`);
+        return;
+      }
+      onExecuteCommands([
+        {
+          ...spec,
+          stdin: inpContent.endsWith("\n") ? inpContent : `${inpContent}\n`,
+        },
+      ]);
+    } catch (err) {
+      onLog("stderr", `读取 Packmol 输入脚本失败 (${fullInpPath}): ${err}`);
+    }
+  };
 
   return (
     <div className="gmx-panel p-4 md:p-5 space-y-4">
@@ -142,12 +183,14 @@ export const StructureTab: React.FC<StructureTabProps> = ({
           <Terminal className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--accent)" }} />
           <span className="break-all">
             {spec.stdin ? `echo "${spec.stdin.trim()}" | ` : ""}
-            {spec.program} {spec.args.join(" ")}
+            {spec.program}
+            {spec.args.length > 0 ? ` ${spec.args.join(" ")}` : ""}
+            {selectedTool.key === "packmol" && !spec.stdin ? ` < ${inFile.trim() || "packmol.inp"}` : ""}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => onExecuteCommands([spec])} className="gmx-btn gmx-btn-primary">
+          <button type="button" onClick={handleRunCurrentTool} className="gmx-btn gmx-btn-primary">
             <Play className="w-3.5 h-3.5" />
             运行 {selectedTool.key}
           </button>

@@ -6,7 +6,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use crate::text::{read_file_tail_bounded, read_text_file_bounded, MAX_LOG_TAIL_BYTES, MAX_TEXT_READ_BYTES};
+use crate::text::{
+    read_file_tail_bounded, read_text_file_bounded, MAX_LOG_TAIL_BYTES, MAX_TEXT_READ_BYTES,
+};
 use crate::CoreError;
 
 const MAX_GRO_ATOMS: usize = 5_000_000;
@@ -195,7 +197,12 @@ pub fn validate_gro_structure(gro_path: &Path) -> ValidationResult {
     let content = match read_text_file_bounded(gro_path, MAX_TEXT_READ_BYTES) {
         Ok(c) => c,
         Err(e) => {
-            res.add_issue("GRO_READ_ERROR", "BLOCKED", &format!("读取 GRO 文件失败: {e}"), "");
+            res.add_issue(
+                "GRO_READ_ERROR",
+                "BLOCKED",
+                &format!("读取 GRO 文件失败: {e}"),
+                "",
+            );
             res.set_last_summary();
             return res;
         }
@@ -257,7 +264,12 @@ pub fn validate_gro_structure(gro_path: &Path) -> ValidationResult {
         let x: f64 = match line[20..28].trim().parse() {
             Ok(v) => v,
             Err(_) => {
-                res.add_issue("GRO_BAD_COORD", "BLOCKED", &format!("第 {line_no} 行 X 坐标非法"), "");
+                res.add_issue(
+                    "GRO_BAD_COORD",
+                    "BLOCKED",
+                    &format!("第 {line_no} 行 X 坐标非法"),
+                    "",
+                );
                 res.set_last_summary();
                 return res;
             }
@@ -265,7 +277,12 @@ pub fn validate_gro_structure(gro_path: &Path) -> ValidationResult {
         let y: f64 = match line[28..36].trim().parse() {
             Ok(v) => v,
             Err(_) => {
-                res.add_issue("GRO_BAD_COORD", "BLOCKED", &format!("第 {line_no} 行 Y 坐标非法"), "");
+                res.add_issue(
+                    "GRO_BAD_COORD",
+                    "BLOCKED",
+                    &format!("第 {line_no} 行 Y 坐标非法"),
+                    "",
+                );
                 res.set_last_summary();
                 return res;
             }
@@ -273,7 +290,12 @@ pub fn validate_gro_structure(gro_path: &Path) -> ValidationResult {
         let z: f64 = match line[36..44].trim().parse() {
             Ok(v) => v,
             Err(_) => {
-                res.add_issue("GRO_BAD_COORD", "BLOCKED", &format!("第 {line_no} 行 Z 坐标非法"), "");
+                res.add_issue(
+                    "GRO_BAD_COORD",
+                    "BLOCKED",
+                    &format!("第 {line_no} 行 Z 坐标非法"),
+                    "",
+                );
                 res.set_last_summary();
                 return res;
             }
@@ -308,7 +330,11 @@ pub fn validate_gro_structure(gro_path: &Path) -> ValidationResult {
             }
         }
     }
-    if box_vals.iter().any(|v| !v.is_finite()) || box_vals[0] <= 0.0 || box_vals[1] <= 0.0 || box_vals[2] <= 0.0 {
+    if box_vals.iter().any(|v| !v.is_finite())
+        || box_vals[0] <= 0.0
+        || box_vals[1] <= 0.0
+        || box_vals[2] <= 0.0
+    {
         res.add_issue(
             "GRO_COLLAPSED_BOX",
             "BLOCKED",
@@ -325,7 +351,12 @@ pub fn validate_gro_structure(gro_path: &Path) -> ValidationResult {
 pub fn validate_md_log(log_path: &Path) -> ValidationResult {
     let mut res = ValidationResult::new("MD 日志物理一致性校验通过");
     if !log_path.is_file() {
-        res.add_issue("LOG_MISSING", "WARNING", &format!("未找到日志文件: {}", log_path.display()), "");
+        res.add_issue(
+            "LOG_MISSING",
+            "WARNING",
+            &format!("未找到日志文件: {}", log_path.display()),
+            "",
+        );
         res.summary = res.issues[0].message.clone();
         return res;
     }
@@ -333,7 +364,12 @@ pub fn validate_md_log(log_path: &Path) -> ValidationResult {
     let (content, truncated) = match read_file_tail_bounded(log_path, MAX_LOG_TAIL_BYTES) {
         Ok(pair) => pair,
         Err(e) => {
-            res.add_issue("LOG_READ_ERROR", "WARNING", &format!("读取日志失败: {e}"), "");
+            res.add_issue(
+                "LOG_READ_ERROR",
+                "WARNING",
+                &format!("读取日志失败: {e}"),
+                "",
+            );
             res.set_last_summary();
             return res;
         }
@@ -426,7 +462,11 @@ pub fn validate_md_log(log_path: &Path) -> ValidationResult {
     }
 
     if !res.issues.is_empty() {
-        res.summary = format!("校验结果: {:?} (发现 {} 项提示/问题)", res.status, res.issues.len());
+        res.summary = format!(
+            "校验结果: {:?} (发现 {} 项提示/问题)",
+            res.status,
+            res.issues.len()
+        );
     }
     res
 }
@@ -741,7 +781,9 @@ pub fn load_structure_for_3d(
         1
     };
 
-    let mut pdb_out = String::with_capacity((solute_atoms.min(25000) + solvent_atoms.min(max_solvent_atoms)) * 82);
+    let mut pdb_out = String::with_capacity(
+        (solute_atoms.min(25000) + solvent_atoms.min(max_solvent_atoms)) * 82,
+    );
     pdb_out.push_str(&format!("TITLE     {}\n", title));
     if box_dims[0] > 0.0 && box_dims[1] > 0.0 && box_dims[2] > 0.0 {
         pdb_out.push_str(&format!(
@@ -767,9 +809,24 @@ pub fn load_structure_for_3d(
         let res_num: i32 = line.get(0..5).unwrap_or("1").trim().parse().unwrap_or(1);
         let res_name = line.get(5..10).unwrap_or("UNK").trim();
         let atom_name = line.get(10..15).unwrap_or("X").trim();
-        let x: f32 = line.get(20..28).unwrap_or("0").trim().parse().unwrap_or(0.0);
-        let y: f32 = line.get(28..36).unwrap_or("0").trim().parse().unwrap_or(0.0);
-        let z: f32 = line.get(36..44).unwrap_or("0").trim().parse().unwrap_or(0.0);
+        let x: f32 = line
+            .get(20..28)
+            .unwrap_or("0")
+            .trim()
+            .parse()
+            .unwrap_or(0.0);
+        let y: f32 = line
+            .get(28..36)
+            .unwrap_or("0")
+            .trim()
+            .parse()
+            .unwrap_or(0.0);
+        let z: f32 = line
+            .get(36..44)
+            .unwrap_or("0")
+            .trim()
+            .parse()
+            .unwrap_or(0.0);
 
         if z < z_min {
             z_min = z;
@@ -868,7 +925,15 @@ mod tests {
         let tmp = env::temp_dir().join("gmx_studio_manifest_test");
         let _ = fs::remove_dir_all(&tmp);
         assert!(record_maxwarn_override_manifest(&tmp, "Step 5", 2, "  ", &warns, "").is_err());
-        let path = record_maxwarn_override_manifest(&tmp, "Step 5", 2, "Charge rounding verified", &warns, "gmx grompp").unwrap();
+        let path = record_maxwarn_override_manifest(
+            &tmp,
+            "Step 5",
+            2,
+            "Charge rounding verified",
+            &warns,
+            "gmx grompp",
+        )
+        .unwrap();
         assert!(path.is_file());
         let _ = fs::remove_dir_all(&tmp);
     }
@@ -878,7 +943,11 @@ mod tests {
         let tmp = env::temp_dir().join("gmx_studio_npt_test");
         let _ = fs::create_dir_all(&tmp);
         let log_path = tmp.join("npt.log");
-        fs::write(&log_path, "Pressure (bar)\n  -850.45\n  1240.80\nFinished mdrun on rank 0\n").unwrap();
+        fs::write(
+            &log_path,
+            "Pressure (bar)\n  -850.45\n  1240.80\nFinished mdrun on rank 0\n",
+        )
+        .unwrap();
         let res = validate_md_log(&log_path);
         assert_eq!(res.status, ValidationStatus::Pass);
         let _ = fs::remove_dir_all(&tmp);

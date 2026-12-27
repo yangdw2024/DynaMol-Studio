@@ -93,8 +93,16 @@ pub fn build_full_md_pipeline(cfg: &MdPipelineConfig) -> Result<Vec<CommandSpec>
     let mut cmds = Vec::new();
     let (mut current_gro, top) = if cfg.use_existing_top {
         (
-            if cfg.se_gro.is_empty() { "input.gro".to_string() } else { cfg.se_gro.clone() },
-            if cfg.se_top.is_empty() { "topol.top".to_string() } else { cfg.se_top.clone() },
+            if cfg.se_gro.is_empty() {
+                "input.gro".to_string()
+            } else {
+                cfg.se_gro.clone()
+            },
+            if cfg.se_top.is_empty() {
+                "topol.top".to_string()
+            } else {
+                cfg.se_top.clone()
+            },
         )
     } else {
         cmds.push(CommandSpec::new(
@@ -192,7 +200,15 @@ pub fn build_full_md_pipeline(cfg: &MdPipelineConfig) -> Result<Vec<CommandSpec>
     ];
 
     for (mdp, ingro, tpr, with_r, deffnm, is_em) in stages {
-        cmds.push(build_grompp_command(&cfg.gmx, mdp, ingro, tpr, &top, with_r, Some(mw))?);
+        cmds.push(build_grompp_command(
+            &cfg.gmx,
+            mdp,
+            ingro,
+            tpr,
+            &top,
+            with_r,
+            Some(mw),
+        )?);
         let mut mdrun_args = if is_em {
             vec!["mdrun".into(), "-v".into(), "-deffnm".into(), deffnm.into()]
         } else {
@@ -203,7 +219,11 @@ pub fn build_full_md_pipeline(cfg: &MdPipelineConfig) -> Result<Vec<CommandSpec>
         } else {
             mdrun_args.extend(cfg.extra_mdrun.clone());
         }
-        cmds.push(CommandSpec::new(&cfg.gmx, mdrun_args, &format!("mdrun ({deffnm})")));
+        cmds.push(CommandSpec::new(
+            &cfg.gmx,
+            mdrun_args,
+            &format!("mdrun ({deffnm})"),
+        ));
     }
 
     Ok(cmds)
@@ -252,8 +272,15 @@ pub fn build_analysis_command(
     match canonical_key {
         "energy" => {
             step_name = "能量分析";
-            let terms = if sel.trim().is_empty() { "Potential" } else { sel.trim() };
-            stdin_in = Some(format!("{}\n\n", terms.split_whitespace().collect::<Vec<_>>().join("\n")));
+            let terms = if sel.trim().is_empty() {
+                "Potential"
+            } else {
+                sel.trim()
+            };
+            stdin_in = Some(format!(
+                "{}\n\n",
+                terms.split_whitespace().collect::<Vec<_>>().join("\n")
+            ));
             args.extend([
                 "energy".into(),
                 "-f".into(),
@@ -268,9 +295,9 @@ pub fn build_analysis_command(
                 args.extend(["-e".into(), e.to_string()]);
             }
         }
-        "rms" | "rmsf" | "gyrate" | "sasa" | "density" | "msd" | "hbond" | "rdf" | "distance" | "angle"
-        | "pairdist" | "covar" | "eigenvalue" | "principal" | "trajectory" | "cluster" | "saltbr" | "do_dssp"
-        | "mindist" | "rama" | "anaeig" | "sham" | "dipdip" => {
+        "rms" | "rmsf" | "gyrate" | "sasa" | "density" | "msd" | "hbond" | "rdf" | "distance"
+        | "angle" | "pairdist" | "covar" | "eigenvalue" | "principal" | "trajectory"
+        | "cluster" | "saltbr" | "do_dssp" | "mindist" | "rama" | "anaeig" | "sham" | "dipdip" => {
             step_name = canonical_key;
             args.extend([
                 canonical_key.into(),
@@ -293,7 +320,10 @@ pub fn build_analysis_command(
             }
             if !sel.trim().is_empty() {
                 if !ref_grp.trim().is_empty()
-                    && matches!(canonical_key, "rms" | "rdf" | "hbond" | "pairdist" | "covar" | "mindist")
+                    && matches!(
+                        canonical_key,
+                        "rms" | "rdf" | "hbond" | "pairdist" | "covar" | "mindist"
+                    )
                 {
                     stdin_in = Some(format!("{}\n{}\n", ref_grp.trim(), sel.trim()));
                 } else {
@@ -331,9 +361,15 @@ pub fn parse_ndx_groups(ndx_path: &Path) -> Vec<(usize, String)> {
     groups
 }
 
-pub fn convert_ps_to_mmpbsa_frames(start_ps: f64, end_ps: f64, traj_dt_ps: f64) -> Result<(usize, usize), CoreError> {
+pub fn convert_ps_to_mmpbsa_frames(
+    start_ps: f64,
+    end_ps: f64,
+    traj_dt_ps: f64,
+) -> Result<(usize, usize), CoreError> {
     if traj_dt_ps <= 0.0 {
-        return Err(CoreError::Validation("轨迹帧间隔 traj_dt_ps 必须大于 0".into()));
+        return Err(CoreError::Validation(
+            "轨迹帧间隔 traj_dt_ps 必须大于 0".into(),
+        ));
     }
     let start_frame = (start_ps / traj_dt_ps).floor().max(0.0) as usize + 1;
     let end_frame = if end_ps <= 0.0 {
@@ -399,7 +435,10 @@ mod tests {
         };
         let cmds = build_full_md_pipeline(&cfg).unwrap();
         assert_eq!(cmds.len(), 13);
-        let grompp_cmds: Vec<_> = cmds.iter().filter(|c| c.args.first().map(|s| s.as_str()) == Some("grompp")).collect();
+        let grompp_cmds: Vec<_> = cmds
+            .iter()
+            .filter(|c| c.args.first().map(|s| s.as_str()) == Some("grompp"))
+            .collect();
         assert_eq!(grompp_cmds.len(), 5);
         for gc in grompp_cmds {
             let idx = gc.args.iter().position(|a| a == "-maxwarn").unwrap();
@@ -410,17 +449,42 @@ mod tests {
     #[test]
     fn test_analysis_aliases_rmsd_mindist_rama() {
         let wd = Path::new(".");
-        let rmsd = build_analysis_command("rmsd", "gmx", "md.tpr", "md.xtc", "", "", wd, 0.0, 0.0, 0.0, "Backbone", "Backbone", "rmsd.xvg").unwrap();
+        let rmsd = build_analysis_command(
+            "rmsd", "gmx", "md.tpr", "md.xtc", "", "", wd, 0.0, 0.0, 0.0, "Backbone", "Backbone",
+            "rmsd.xvg",
+        )
+        .unwrap();
         assert_eq!(rmsd.args[0], "rms");
-        let mindist = build_analysis_command("mindist", "gmx", "md.tpr", "md.xtc", "", "", wd, 0.0, 0.0, 0.0, "Protein", "SOL", "mindist.xvg").unwrap();
+        let mindist = build_analysis_command(
+            "mindist",
+            "gmx",
+            "md.tpr",
+            "md.xtc",
+            "",
+            "",
+            wd,
+            0.0,
+            0.0,
+            0.0,
+            "Protein",
+            "SOL",
+            "mindist.xvg",
+        )
+        .unwrap();
         assert_eq!(mindist.args[0], "mindist");
         assert!(mindist.args.contains(&"-od".to_string()));
-        assert!(build_analysis_command("rama", "gmx", "md.tpr", "md.xtc", "", "", wd, 0.0, 0.0, 0.0, "Protein", "", "rama.xvg").is_some());
+        assert!(build_analysis_command(
+            "rama", "gmx", "md.tpr", "md.xtc", "", "", wd, 0.0, 0.0, 0.0, "Protein", "", "rama.xvg"
+        )
+        .is_some());
     }
 
     #[test]
     fn test_mmpbsa_frame_conversion() {
-        assert_eq!(convert_ps_to_mmpbsa_frames(0.0, 1000.0, 10.0).unwrap(), (1, 101));
+        assert_eq!(
+            convert_ps_to_mmpbsa_frames(0.0, 1000.0, 10.0).unwrap(),
+            (1, 101)
+        );
         assert!(convert_ps_to_mmpbsa_frames(0.0, 100.0, 0.0).is_err());
     }
 }

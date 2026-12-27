@@ -67,24 +67,39 @@ pub fn build_diagnostic_prompt(
         String::new(),
         format!("## 诊断目标\n{task_instruction}"),
         String::new(),
-        format!("## 运行环境摘要\n```text\n{}\n```", redact_sensitive_text(env_summary.trim())),
+        format!(
+            "## 运行环境摘要\n```text\n{}\n```",
+            redact_sensitive_text(env_summary.trim())
+        ),
         String::new(),
-        format!("## 遥测与日志摘要\n```text\n{}\n```", redact_sensitive_text(telemetry_summary.trim())),
+        format!(
+            "## 遥测与日志摘要\n```text\n{}\n```",
+            redact_sensitive_text(telemetry_summary.trim())
+        ),
     ];
 
     if let Some(stats) = xvg_stats.filter(|s| !s.trim().is_empty()) {
         sections.push(String::new());
-        sections.push(format!("## 当前 XVG 区间统计 (Mean / SD / Min / Max)\n```text\n{}\n```", redact_sensitive_text(stats.trim())));
+        sections.push(format!(
+            "## 当前 XVG 区间统计 (Mean / SD / Min / Max)\n```text\n{}\n```",
+            redact_sensitive_text(stats.trim())
+        ));
     }
 
     if let Some(manifest) = manifest_json.filter(|s| !s.trim().is_empty()) {
         sections.push(String::new());
-        sections.push(format!("## simulation_manifest.json 审计记录\n```json\n{}\n```", redact_sensitive_text(manifest.trim())));
+        sections.push(format!(
+            "## simulation_manifest.json 审计记录\n```json\n{}\n```",
+            redact_sensitive_text(manifest.trim())
+        ));
     }
 
     if let Some(q) = user_question.filter(|s| !s.trim().is_empty()) {
         sections.push(String::new());
-        sections.push(format!("## 用户补充问题\n{}", redact_sensitive_text(q.trim())));
+        sections.push(format!(
+            "## 用户补充问题\n{}",
+            redact_sensitive_text(q.trim())
+        ));
     }
 
     sections.push(String::new());
@@ -311,7 +326,8 @@ pub fn is_forbidden_ssrf_ip(ip: IpAddr) -> bool {
                 || v4.is_documentation()
                 || v4.is_multicast()
                 || v4.is_unspecified()
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64) // CGNAT 100.64.0.0/10
+                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
+            // CGNAT 100.64.0.0/10
         }
         IpAddr::V6(v6) => {
             v6.is_loopback()
@@ -339,7 +355,8 @@ pub fn validate_openai_endpoint_url(raw_url: &str) -> Result<ValidatedEndpoint, 
     validate_cli_arg(trimmed, "API 端点 URL")?;
     if !trimmed.starts_with("https://") {
         return Err(CoreError::Validation(
-            "安全拦截：OpenAI 兼容端点必须使用 https:// 协议（拒绝明文 http:// 或非 HTTP 协议）".into(),
+            "安全拦截：OpenAI 兼容端点必须使用 https:// 协议（拒绝明文 http:// 或非 HTTP 协议）"
+                .into(),
         ));
     }
     let rest = &trimmed["https://".len()..];
@@ -384,9 +401,9 @@ pub fn validate_openai_endpoint_url(raw_url: &str) -> Result<ValidatedEndpoint, 
     }
 
     // Resolve DNS (or parse literal IP) — Fail-Closed on DNS resolution error
-    let addrs = format!("{host}:{port}")
-        .to_socket_addrs()
-        .map_err(|e| CoreError::Validation(format!("SSRF 防护 fail-closed：DNS 解析失败 ({host}): {e}")))?;
+    let addrs = format!("{host}:{port}").to_socket_addrs().map_err(|e| {
+        CoreError::Validation(format!("SSRF 防护 fail-closed：DNS 解析失败 ({host}): {e}"))
+    })?;
     let mut first_public: Option<IpAddr> = None;
     for sock in addrs {
         let ip = sock.ip();
@@ -399,8 +416,9 @@ pub fn validate_openai_endpoint_url(raw_url: &str) -> Result<ValidatedEndpoint, 
             first_public = Some(ip);
         }
     }
-    let pinned_ip = first_public
-        .ok_or_else(|| CoreError::Validation(format!("SSRF 防护 fail-closed：{host} 未解析到公网 IP")))?;
+    let pinned_ip = first_public.ok_or_else(|| {
+        CoreError::Validation(format!("SSRF 防护 fail-closed：{host} 未解析到公网 IP"))
+    })?;
 
     Ok(ValidatedEndpoint {
         url: trimmed.to_string(),
@@ -426,7 +444,9 @@ pub async fn run_openai_compatible_chat(
     validate_cli_arg(api_key, "API Key")?;
     validate_cli_arg(model, "模型名称")?;
     if model.trim().is_empty() {
-        return Err(CoreError::Validation("请手动填写模型名称（禁止伪造默认模型）".into()));
+        return Err(CoreError::Validation(
+            "请手动填写模型名称（禁止伪造默认模型）".into(),
+        ));
     }
     if api_key.contains('"') || api_key.contains('\\') {
         return Err(CoreError::Validation("API Key 包含非法引号或反斜杠".into()));
@@ -455,7 +475,10 @@ pub async fn run_openai_compatible_chat(
     curl_cfg.push_str(&format!("url = \"{}\"\n", ep.url.replace(['\\', '"'], "")));
     curl_cfg.push_str("header = \"Content-Type: application/json\"\n");
     if !api_key.trim().is_empty() {
-        curl_cfg.push_str(&format!("header = \"Authorization: Bearer {}\"\n", api_key.trim()));
+        curl_cfg.push_str(&format!(
+            "header = \"Authorization: Bearer {}\"\n",
+            api_key.trim()
+        ));
     }
     curl_cfg.push_str("data-binary = @-\n");
 

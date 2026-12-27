@@ -182,6 +182,11 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIsNotNone(m_cff, "Missing version in CITATION.cff")
         self.assertEqual(m_cff.group(1), pkg_ver, f"Version drift in CITATION.cff: {m_cff.group(1)} != {pkg_ver}")
 
+        mcp_cargo = (REPO_ROOT / "crates" / "gmx-mcp" / "Cargo.toml").read_text(encoding="utf-8")
+        m_dep = re.search(r'gmx-core\s*=\s*\{[^}]*version\s*=\s*"([^"]+)"', mcp_cargo)
+        self.assertIsNotNone(m_dep, "Missing gmx-core dependency version in crates/gmx-mcp/Cargo.toml")
+        self.assertEqual(m_dep.group(1), pkg_ver, f"gmx-core dep version drift: {m_dep.group(1)} != {pkg_ver}")
+
     def test_mcp_smoke_script_compiles(self):
         py_compile.compile(str(REPO_ROOT / "tests" / "mcp_job_smoke.py"), doraise=True)
 

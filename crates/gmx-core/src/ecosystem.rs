@@ -28,7 +28,12 @@ impl MdEngineKind {
     }
 
     pub fn parse_opt(raw: Option<&str>) -> Result<Self, CoreError> {
-        match raw.unwrap_or("gromacs").trim().to_ascii_lowercase().as_str() {
+        match raw
+            .unwrap_or("gromacs")
+            .trim()
+            .to_ascii_lowercase()
+            .as_str()
+        {
             "" | "gromacs" | "gmx" => Ok(Self::Gromacs),
             "dynamol" => Ok(Self::Dynamol),
             other => Err(CoreError::Validation(format!(
@@ -375,7 +380,11 @@ pub fn inspect_dynamol_run_bundle(work_dir: &Path) -> Result<Option<DynamolRunBu
     };
     let outputs = val.get("outputs");
     let out_or = |top_key: &str, out_key: &str, fallback: &str| -> String {
-        if let Some(s) = val.get(top_key).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        if let Some(s) = val
+            .get(top_key)
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
             return s.trim().to_string();
         }
         if let Some(s) = outputs
@@ -415,9 +424,17 @@ pub fn inspect_dynamol_run_bundle(work_dir: &Path) -> Result<Option<DynamolRunBu
         itp_dir,
         mdp_file: str_or(&["mdp_file", "mdp"], "md.mdp"),
         workflow_file: wf_opt,
-        telemetry_jsonl: out_or("telemetry_jsonl", "telemetry_jsonl", "outputs/telemetry.jsonl"),
+        telemetry_jsonl: out_or(
+            "telemetry_jsonl",
+            "telemetry_jsonl",
+            "outputs/telemetry.jsonl",
+        ),
         trajectory_out: out_or("trajectory_out", "trajectory", "outputs/traj.dmtj"),
-        molnova_scene: out_or("molnova_scene", "molnova_scene", "outputs/molnova_scene.json"),
+        molnova_scene: out_or(
+            "molnova_scene",
+            "molnova_scene",
+            "outputs/molnova_scene.json",
+        ),
         created_at_utc: str_or(&["created_at_utc"], "1970-01-01T00:00:00Z"),
     }))
 }
@@ -544,10 +561,7 @@ pub fn build_dual_engine_md_commands(
                 let clean_wf = validate_simple_rel_filename(wf, "workflow_json")?;
                 let mut args = vec!["workflow".into(), clean_wf.clone()];
                 if req.emit_telemetry_jsonl {
-                    args.extend([
-                        "--telemetry-jsonl".into(),
-                        "outputs/telemetry.jsonl".into(),
-                    ]);
+                    args.extend(["--telemetry-jsonl".into(), "outputs/telemetry.jsonl".into()]);
                 }
                 return Ok(vec![CommandSpec::new(
                     exe,
@@ -610,10 +624,7 @@ pub fn build_dual_engine_md_commands(
                 }
             }
             if req.emit_telemetry_jsonl {
-                args.extend([
-                    "--telemetry-jsonl".into(),
-                    "outputs/telemetry.jsonl".into(),
-                ]);
+                args.extend(["--telemetry-jsonl".into(), "outputs/telemetry.jsonl".into()]);
             }
             Ok(vec![CommandSpec::new(
                 exe,
@@ -737,9 +748,14 @@ pub fn build_cloud_muse_script(
             .map(|a| crate::targets::posix_shell_quote(a))
             .collect();
         lines.push(format!("# Step {}: {}", idx + 1, spec.description));
-        lines.push(format!("{env_prefix}{quoted_prog} {}", quoted_args.join(" ")));
+        lines.push(format!(
+            "{env_prefix}{quoted_prog} {}",
+            quoted_args.join(" ")
+        ));
     }
-    lines.push("sha256sum *.gro *.top outputs/* 2>/dev/null > outputs/SHA256SUMS.txt || true".into());
+    lines.push(
+        "sha256sum *.gro *.top outputs/* 2>/dev/null > outputs/SHA256SUMS.txt || true".into(),
+    );
     lines.push("echo \"[MUSE] Completed cleanly at $(date -u +%Y-%m-%dT%H:%M:%SZ)\"".into());
     Ok(lines.join("\n") + "\n")
 }
@@ -749,7 +765,7 @@ pub fn build_cloud_muse_script(
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EcofigStyleV1 {
     pub schema: String,
-    pub preset: String,  // "acs-bold" | "nature-clean" | "transparent-pub" | "cn-thesis"
+    pub preset: String, // "acs-bold" | "nature-clean" | "transparent-pub" | "cn-thesis"
     pub palette: String, // "okabe-ito" | "classic-br" | "opv-binary" | "opv-ternary"
     pub background: String,
     pub font_family: String,
@@ -860,11 +876,19 @@ pub struct MolnovaSceneRequest {
 
 pub fn build_molnova_scene(req: &MolnovaSceneRequest) -> Result<MolnovaSceneV1, CoreError> {
     let structure = validate_simple_rel_filename(&req.structure_file, "structure_file")?;
-    let trajectory = match req.trajectory_file.as_deref().filter(|s| !s.trim().is_empty()) {
+    let trajectory = match req
+        .trajectory_file
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         Some(t) => Some(validate_simple_rel_filename(t, "trajectory_file")?),
         None => None,
     };
-    let topology = match req.topology_file.as_deref().filter(|s| !s.trim().is_empty()) {
+    let topology = match req
+        .topology_file
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
         Some(tp) => Some(validate_simple_rel_filename(tp, "topology_file")?),
         None => None,
     };
@@ -900,7 +924,12 @@ pub fn build_molnova_scene(req: &MolnovaSceneRequest) -> Result<MolnovaSceneV1, 
             opacity: 1.0,
         });
     }
-    if let Some(guest) = req.guest_resname.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(guest) = req
+        .guest_resname
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         validate_cli_arg(guest, "guest_resname")?;
         layers.push(MolnovaLayer {
             selection: format!("resname {guest}"),
@@ -1016,7 +1045,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("gmx_studio_bundle_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("system.top"), "#include \"itp/pm6.itp\"\n[ molecules ]\nPM6 10\n").unwrap();
+        fs::write(
+            dir.join("system.top"),
+            "#include \"itp/pm6.itp\"\n[ molecules ]\nPM6 10\n",
+        )
+        .unwrap();
 
         let req = RunBundleExportRequest {
             engine: MdEngineKind::Dynamol,

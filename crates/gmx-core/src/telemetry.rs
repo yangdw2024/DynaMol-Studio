@@ -6,7 +6,9 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use crate::runner::CommandSpec;
-use crate::text::{decode_text_bytes, validate_cli_arg, validate_fs_path, validate_gmx_executable_path};
+use crate::text::{
+    decode_text_bytes, validate_cli_arg, validate_fs_path, validate_gmx_executable_path,
+};
 use crate::CoreError;
 
 /// Maximum bytes read per incremental telemetry poll (4 MiB).
@@ -176,8 +178,8 @@ fn split_energy_header_columns(line: &str) -> Vec<String> {
     // GROMACS writes energy headers in 15-char fields (sometimes 12-16 chars).
     // Two-or-more spaces cleanly separate column names like "Total Energy" or "Kinetic En.".
     static MULTI_SPACE_RE: OnceLock<Regex> = OnceLock::new();
-    let re = MULTI_SPACE_RE
-        .get_or_init(|| Regex::new(r"\s{2,}").unwrap_or_else(|_| unreachable!()));
+    let re =
+        MULTI_SPACE_RE.get_or_init(|| Regex::new(r"\s{2,}").unwrap_or_else(|_| unreachable!()));
     re.split(line.trim())
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty())
@@ -212,22 +214,21 @@ pub fn parse_md_telemetry_chunk(
     reset_detected: bool,
 ) -> MdTelemetrySnapshot {
     static STEP_TIME_RE: OnceLock<Regex> = OnceLock::new();
-    let step_time_re = STEP_TIME_RE.get_or_init(|| {
-        Regex::new(r"^\s*Step\s+Time\s*$").unwrap_or_else(|_| unreachable!())
-    });
+    let step_time_re = STEP_TIME_RE
+        .get_or_init(|| Regex::new(r"^\s*Step\s+Time\s*$").unwrap_or_else(|_| unreachable!()));
 
     static EM_STEP_RE: OnceLock<Regex> = OnceLock::new();
     let em_step_re = EM_STEP_RE.get_or_init(|| {
-        Regex::new(
-            r"Step=\s*(\d+),\s*Dmax=\s*[^,]+,\s*Epot=\s*([^\s,]+)\s+Fmax=\s*([^\s,]+)",
-        )
-        .unwrap_or_else(|_| unreachable!())
+        Regex::new(r"Step=\s*(\d+),\s*Dmax=\s*[^,]+,\s*Epot=\s*([^\s,]+)\s+Fmax=\s*([^\s,]+)")
+            .unwrap_or_else(|_| unreachable!())
     });
 
     static INLINE_STEP_ETA_RE: OnceLock<Regex> = OnceLock::new();
     let inline_step_eta_re = INLINE_STEP_ETA_RE.get_or_init(|| {
-        Regex::new(r"(?i)step\s+(\d+)\s*,\s*(?:remaining wall clock time:\s*(.+)|will finish\s+(.+))")
-            .unwrap_or_else(|_| unreachable!())
+        Regex::new(
+            r"(?i)step\s+(\d+)\s*,\s*(?:remaining wall clock time:\s*(.+)|will finish\s+(.+))",
+        )
+        .unwrap_or_else(|_| unreachable!())
     });
 
     static PERF_RE: OnceLock<Regex> = OnceLock::new();
@@ -424,7 +425,10 @@ pub fn parse_md_telemetry_chunk(
             let fmax_raw = caps.get(3).map(|m| m.as_str()).unwrap_or("");
             let epot = parse_f64_token(epot_raw);
             let fmax = parse_f64_token(fmax_raw);
-            if epot.is_none() && (epot_raw.eq_ignore_ascii_case("nan") || epot_raw.to_ascii_lowercase().contains("inf")) {
+            if epot.is_none()
+                && (epot_raw.eq_ignore_ascii_case("nan")
+                    || epot_raw.to_ascii_lowercase().contains("inf"))
+            {
                 snap.has_non_finite = true;
             }
             if let Some(s) = step {
@@ -455,7 +459,8 @@ pub fn parse_md_telemetry_chunk(
         if step_time_re.is_match(line) && i + 1 < lines.len() {
             let vals: Vec<&str> = lines[i + 1].split_whitespace().collect();
             if vals.len() >= 2 {
-                if let (Ok(step), Some(time_ps)) = (vals[0].parse::<u64>(), parse_f64_token(vals[1]))
+                if let (Ok(step), Some(time_ps)) =
+                    (vals[0].parse::<u64>(), parse_f64_token(vals[1]))
                 {
                     if let Some(pt) = pending_point.take() {
                         if snap.series.len() < MAX_TELEMETRY_POINTS * 2 {
@@ -512,7 +517,10 @@ pub fn parse_md_telemetry_chunk(
                 let all_numeric = values.iter().all(|v| {
                     let lv = v.to_ascii_lowercase();
                     v.parse::<f64>().is_ok()
-                        || matches!(lv.as_str(), "nan" | "-nan" | "+nan" | "inf" | "-inf" | "+inf")
+                        || matches!(
+                            lv.as_str(),
+                            "nan" | "-nan" | "+nan" | "inf" | "-inf" | "+inf"
+                        )
                 });
                 if !all_numeric {
                     break;
@@ -704,7 +712,10 @@ pub fn parse_md_telemetry_chunk(
             &mut snap.alerts,
             "LINCS_SURGE",
             TelemetrySeverity::Critical,
-            &format!("LINCS WARNING 累计达 {} 次，约束稳定性极差。", snap.lincs_warning_count),
+            &format!(
+                "LINCS WARNING 累计达 {} 次，约束稳定性极差。",
+                snap.lincs_warning_count
+            ),
             "建议暂停排查异常键长/原子接触，勿强行继续生产模拟。",
         );
     } else if snap.lincs_warning_count >= 1 {
@@ -835,7 +846,16 @@ Step=   20, Dmax= 2.3e-02 nm, Epot= -1.86637e+04 Fmax= 8.08638e+00, atom= 7
 Steepest Descents converged to Fmax < 10 in 21 steps
 Finished mdrun on rank 0
 ";
-        let s = parse_md_telemetry_chunk(log, "em.log", None, 0, log.len() as u64, log.len() as u64, false, false);
+        let s = parse_md_telemetry_chunk(
+            log,
+            "em.log",
+            None,
+            0,
+            log.len() as u64,
+            log.len() as u64,
+            false,
+            false,
+        );
         assert_eq!(s.mode, "em");
         assert_eq!(s.latest_step, Some(20));
         assert_eq!(s.converged, Some(true));
@@ -872,7 +892,16 @@ Finished mdrun on rank 0
 step 500, remaining wall clock time: 120 s
 Performance:      142.345        0.169
 ";
-        let s = parse_md_telemetry_chunk(log, "npt.log", Some(300.0), 0, log.len() as u64, log.len() as u64, false, false);
+        let s = parse_md_telemetry_chunk(
+            log,
+            "npt.log",
+            Some(300.0),
+            0,
+            log.len() as u64,
+            log.len() as u64,
+            false,
+            false,
+        );
         assert_eq!(s.mode, "md");
         assert_eq!(s.latest_step, Some(500));
         assert_eq!(s.latest_time_ps, Some(1.0));
@@ -882,19 +911,43 @@ Performance:      142.345        0.169
         assert!((s.performance_ns_per_day.unwrap() - 142.345).abs() < 0.001);
         assert_eq!(s.eta_text.as_deref(), Some("120 s"));
         assert!(!s.has_non_finite);
-        assert!(!s.alerts.iter().any(|a| a.severity == TelemetrySeverity::Critical));
+        assert!(!s
+            .alerts
+            .iter()
+            .any(|a| a.severity == TelemetrySeverity::Critical));
     }
 
     #[test]
     fn detects_nan_while_ignoring_benign_epsilon_rf_inf() {
         let benign = "epsilon-rf = inf\nFinished mdrun on rank 0\n";
-        let s1 = parse_md_telemetry_chunk(benign, "ok.log", None, 0, benign.len() as u64, benign.len() as u64, false, false);
+        let s1 = parse_md_telemetry_chunk(
+            benign,
+            "ok.log",
+            None,
+            0,
+            benign.len() as u64,
+            benign.len() as u64,
+            false,
+            false,
+        );
         assert!(!s1.has_non_finite);
 
         let exploded = "   Step           Time\n    100   0.20000\n   Energies (kJ/mol)\n      Potential    Temperature\n            nan           inf\n";
-        let s2 = parse_md_telemetry_chunk(exploded, "bad.log", Some(300.0), 0, exploded.len() as u64, exploded.len() as u64, false, false);
+        let s2 = parse_md_telemetry_chunk(
+            exploded,
+            "bad.log",
+            Some(300.0),
+            0,
+            exploded.len() as u64,
+            exploded.len() as u64,
+            false,
+            false,
+        );
         assert!(s2.has_non_finite);
-        assert!(s2.alerts.iter().any(|a| a.code == "NON_FINITE_VALUE" && a.severity == TelemetrySeverity::Critical));
+        assert!(s2
+            .alerts
+            .iter()
+            .any(|a| a.code == "NON_FINITE_VALUE" && a.severity == TelemetrySeverity::Critical));
     }
 
     #[test]
@@ -916,9 +969,24 @@ Performance:      142.345        0.169
     Temperature         Volume
     4.50000e+02    6.00000e+01
 ";
-        let s = parse_md_telemetry_chunk(log, "bad.log", Some(300.0), 0, log.len() as u64, log.len() as u64, false, false);
-        assert!(s.alerts.iter().any(|a| a.code == "TEMP_RUNAWAY" && a.severity == TelemetrySeverity::Critical));
-        assert!(s.alerts.iter().any(|a| a.code == "VOLUME_COLLAPSE" && a.severity == TelemetrySeverity::Critical));
+        let s = parse_md_telemetry_chunk(
+            log,
+            "bad.log",
+            Some(300.0),
+            0,
+            log.len() as u64,
+            log.len() as u64,
+            false,
+            false,
+        );
+        assert!(s
+            .alerts
+            .iter()
+            .any(|a| a.code == "TEMP_RUNAWAY" && a.severity == TelemetrySeverity::Critical));
+        assert!(s
+            .alerts
+            .iter()
+            .any(|a| a.code == "VOLUME_COLLAPSE" && a.severity == TelemetrySeverity::Critical));
     }
 
     #[test]
@@ -967,7 +1035,17 @@ Performance:      142.345        0.169
     #[test]
     fn resume_command_validates_inputs() {
         let cmd = build_resume_mdrun_command("prod_md", "gmx").unwrap();
-        assert_eq!(cmd.args, vec!["mdrun", "-deffnm", "prod_md", "-cpi", "prod_md.cpt", "-append"]);
+        assert_eq!(
+            cmd.args,
+            vec![
+                "mdrun",
+                "-deffnm",
+                "prod_md",
+                "-cpi",
+                "prod_md.cpt",
+                "-append"
+            ]
+        );
         assert!(build_resume_mdrun_command("../evil", "gmx").is_err());
         assert!(build_resume_mdrun_command("-flag", "gmx").is_err());
         assert!(build_resume_mdrun_command("ok", "evil.bat").is_err());

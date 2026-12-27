@@ -38,8 +38,9 @@ pub fn decode_text_bytes(bytes: &[u8]) -> String {
     }
     match std::str::from_utf8(bytes) {
         Ok(s) => s.to_string(),
-        Err(_) => try_decode_gbk(bytes)
-            .unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned()),
+        Err(_) => {
+            try_decode_gbk(bytes).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
+        }
     }
 }
 
@@ -131,7 +132,9 @@ pub fn validate_gmx_executable_path(
 ) -> Result<(), CoreError> {
     let trimmed = gmx_path.trim();
     if trimmed.is_empty() {
-        return Err(CoreError::Validation("GROMACS 可执行文件路径不能为空".into()));
+        return Err(CoreError::Validation(
+            "GROMACS 可执行文件路径不能为空".into(),
+        ));
     }
     validate_cli_arg(trimmed, "gmx 可执行路径")?;
 
@@ -186,7 +189,9 @@ pub fn validate_engine_executable_path(
     }
     let trimmed = exe_path.trim();
     if trimmed.is_empty() {
-        return Err(CoreError::Validation(format!("{engine} 可执行文件路径不能为空")));
+        return Err(CoreError::Validation(format!(
+            "{engine} 可执行文件路径不能为空"
+        )));
     }
     validate_cli_arg(trimmed, "外部引擎路径")?;
     let p = Path::new(trimmed);

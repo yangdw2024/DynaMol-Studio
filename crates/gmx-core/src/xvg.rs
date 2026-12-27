@@ -77,7 +77,10 @@ pub fn parse_csv_as_xvg(path: &Path, max_points_per_series: usize) -> Result<Xvg
             continue;
         }
         if header_cols.is_empty() && tokens[0].parse::<f64>().is_err() {
-            header_cols = tokens.iter().map(|s| format_scientific_axis_label(s)).collect();
+            header_cols = tokens
+                .iter()
+                .map(|s| format_scientific_axis_label(s))
+                .collect();
             continue;
         }
         let Ok(x) = tokens[0].parse::<f64>() else {

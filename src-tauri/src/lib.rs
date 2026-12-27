@@ -7,11 +7,12 @@ use gmx_core::{
         run_openai_compatible_chat, validate_openai_endpoint_url, AiCliBridgeInfo,
     },
     autotuner::{
-        build_20ps_benchmark_plan, build_smart_resume_command, build_windows_scratch_staging_script,
-        check_binary_trajectory_integrity, evaluate_equilibration_gate, lint_and_tune_mdp,
-        list_opv_workflow_templates, plan_dual_gpu_concurrency, probe_host_hardware_and_gmx,
-        BenchmarkSuitePlan, BinaryIntegrityReport, DualConcurrencyPlan, EquilibrationGateVerdict,
-        HostHardwareAudit, MdpAuditReport, OpvWorkflowTemplate, SmartResumePlan,
+        build_20ps_benchmark_plan, build_smart_resume_command,
+        build_windows_scratch_staging_script, check_binary_trajectory_integrity,
+        evaluate_equilibration_gate, lint_and_tune_mdp, list_opv_workflow_templates,
+        plan_dual_gpu_concurrency, probe_host_hardware_and_gmx, BenchmarkSuitePlan,
+        BinaryIntegrityReport, DualConcurrencyPlan, EquilibrationGateVerdict, HostHardwareAudit,
+        MdpAuditReport, OpvWorkflowTemplate, SmartResumePlan,
     },
     ecosystem::{
         build_cloud_muse_script, build_dual_engine_md_commands, build_dynamol_opv_analysis_command,
@@ -19,7 +20,7 @@ use gmx_core::{
         inspect_dynamol_run_bundle, DualEngineRunRequest, DynamolRunBundle, MdEngineKind,
         MolnovaSceneRequest, MolnovaSceneV1, RunBundleExportRequest, RunBundleSummary,
     },
-    mdp::{build_annealing_mdp, build_plumed_abf, build_plumed_metad, build_simple_mdp},
+    mdp::{build_annealing_mdp, build_plumed_abf, build_plumed_metad, build_simple_mdp_with_opts},
     mmpbsa::{build_mmpbsa_in, MmpbsaConfig},
     runner::{
         build_analysis_command, build_full_md_pipeline, convert_ps_to_mmpbsa_frames,
@@ -88,7 +89,10 @@ fn validate_safe_write_path(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-async fn run_command_spec_captured(spec: &CommandSpec, timeout_secs: u64) -> Result<String, String> {
+async fn run_command_spec_captured(
+    spec: &CommandSpec,
+    timeout_secs: u64,
+) -> Result<String, String> {
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
         .stdin(if spec.stdin.is_some() {
@@ -336,14 +340,16 @@ fn build_md_pipeline_cmd(cfg: MdPipelineConfig) -> Result<Vec<CommandSpec>, Stri
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn build_mdp_file_cmd(
     kind: String,
     temp_k: f64,
     nsteps: u64,
     dt: f64,
-    _tau_t: f64,
+    tau_t: f64,
     anneal_temps: Option<String>,
     anneal_times: Option<String>,
+    tc_grps: Option<String>,
 ) -> String {
     match kind.as_str() {
         "anneal" => {
@@ -363,7 +369,15 @@ fn build_mdp_file_cmd(
         }
         "plumed_metad" => build_plumed_metad(10.0, 1.2, 0.05),
         "plumed_abf" => build_plumed_abf(0.2, 2.5, 50),
-        _ => build_simple_mdp(&kind, dt, nsteps as i64, temp_k, 1.0),
+        _ => build_simple_mdp_with_opts(
+            &kind,
+            dt,
+            nsteps as i64,
+            temp_k,
+            1.0,
+            tau_t,
+            tc_grps.as_deref(),
+        ),
     }
 }
 
@@ -606,7 +620,11 @@ async fn pull_remote_artifact_cmd(
     let bak = backup_before_overwrite(&dest).map_err(|e| e.to_string())?;
     run_command_spec_captured(&spec, 60).await?;
     Ok(match bak {
-        Some(bp) => format!("已拉取至 {}（覆盖前已备份 {}）", dest.display(), bp.display()),
+        Some(bp) => format!(
+            "已拉取至 {}（覆盖前已备份 {}）",
+            dest.display(),
+            bp.display()
+        ),
         None => format!("已拉取至 {}", dest.display()),
     })
 }

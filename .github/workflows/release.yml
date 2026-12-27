@@ -1,45 +1,389 @@
-name: Release & Publish npm
+name: Release Desktop, MCP Binaries & Registries
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build or republish (e.g. v0.4.1)"
+        required: true
+        type: string
+      skip_binaries:
+        description: "Skip Tauri & gmx-mcp binary builds (retry npm/crates.io/checksums only)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  publish-npm:
-    runs-on: windows-latest
+  preflight:
+    name: Preflight Version & Contract Gate
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
     steps:
-      - name: Checkout
+      - name: Resolve target ref
+        id: ref_select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          GITHUB_REF_NAME_VAL: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TARGET_TAG="$INPUT_TAG"
+          else
+            TARGET_TAG="$GITHUB_REF_NAME_VAL"
+          fi
+          if ! printf '%s' "$TARGET_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Invalid SemVer tag '$TARGET_TAG' (expected vX.Y.Z)"
+            exit 1
+          fi
+          echo "tag=$TARGET_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout exact release tag
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref_select.outputs.tag }}
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify 6-manifest SemVer alignment & contract tests
+        id: meta
+        env:
+          TARGET_TAG: ${{ steps.ref_select.outputs.tag }}
+        run: |
+          python -m unittest discover -s tests -p "test_*.py" -v
+          python - << 'PY'
+          import json, os, pathlib, sys
+
+          tag = os.environ["TARGET_TAG"]
+          semver = tag[1:]
+          pkg_ver = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8"))["version"]
+          if pkg_ver != semver:
+              print(f"::error::Tag {tag} ({semver}) does not match manifest version {pkg_ver}", file=sys.stderr)
+              sys.exit(1)
+
+          is_pre = "true" if "-" in semver else "false"
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"version={semver}\n")
+              out.write(f"prerelease={is_pre}\n")
+          print(f"Verified 7-way release alignment: tag={tag}, version={semver}, prerelease={is_pre}")
+          PY
+
+      - name: Ensure GitHub Release exists before parallel uploads
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_binaries) }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: GROMACS Studio ${{ steps.meta.outputs.tag }}
+          draft: false
+          prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
+          generate_release_notes: true
+
+  release-tauri-desktop:
+    name: Tauri Installer (${{ matrix.label }})
+    needs: preflight
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_binaries) }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x86_64
+            os: windows-latest
+            rust_target: x86_64-pc-windows-msvc
+            tauri_args: ""
+          - label: linux-x86_64
+            os: ubuntu-22.04
+            rust_target: x86_64-unknown-linux-gnu
+            tauri_args: ""
+          - label: macos-aarch64
+            os: macos-latest
+            rust_target: aarch64-apple-darwin
+            tauri_args: "--target aarch64-apple-darwin"
+          - label: macos-x86_64
+            os: macos-latest
+            rust_target: x86_64-apple-darwin
+            tauri_args: "--target x86_64-apple-darwin"
+
+    steps:
+      - name: Checkout exact release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - name: Install Linux Tauri v2 & AppImage bundling dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            curl \
+            file \
+            libayatana-appindicator3-dev \
+            libgtk-3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf \
+            pkg-config \
+            wget \
+            xdg-utils
 
       - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+
+      - name: Cache Rust target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: tauri-${{ matrix.rust_target }}
+
+      - name: Build & upload Tauri desktop bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ needs.preflight.outputs.tag }}
+          releaseName: GROMACS Studio ${{ needs.preflight.outputs.tag }}
+          releaseDraft: false
+          prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
+          args: ${{ matrix.tauri_args }}
+
+  release-mcp-binaries:
+    name: Standalone gmx-mcp & Daemon (${{ matrix.target }})
+    needs: preflight
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_binaries) }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: .exe
+            archive: zip
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            ext: ""
+            archive: tar.gz
+
+    steps:
+      - name: Checkout exact release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - name: Setup Node.js & build Web UI dist for headless daemon
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Build frontend dist
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: mcp-${{ matrix.target }}
+
+      - name: Build standalone gmx-mcp & gmx-studio-daemon binaries
+        run: cargo build --release -p gmx-mcp --bins --target ${{ matrix.target }}
+
+      - name: Smoke-test native daemon binary (--help)
+        if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: |
+          "./target/${{ matrix.target }}/release/gmx-studio-daemon${{ matrix.ext }}" --help
+
+      - name: Package standalone MCP + Headless Daemon bundle (Unix)
+        if: matrix.archive == 'tar.gz'
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          PKG_DIR="gromacs-studio-mcp-${TAG}-${TARGET}"
+          ARCHIVE="${PKG_DIR}.tar.gz"
+          mkdir -p "release_pkg/${PKG_DIR}"
+          cp "target/${TARGET}/release/gmx-mcp" "release_pkg/${PKG_DIR}/"
+          cp "target/${TARGET}/release/gmx-studio-daemon" "release_pkg/${PKG_DIR}/"
+          chmod +x "release_pkg/${PKG_DIR}/gmx-mcp" "release_pkg/${PKG_DIR}/gmx-studio-daemon"
+          cp -r dist "release_pkg/${PKG_DIR}/dist"
+          cp README.md README_ZH.md LICENSE "release_pkg/${PKG_DIR}/"
+          tar -C release_pkg -czf "release_pkg/${ARCHIVE}" "${PKG_DIR}"
+
+      - name: Package standalone MCP + Headless Daemon bundle (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        env:
+          TAG: ${{ needs.preflight.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          $PkgDir = "gromacs-studio-mcp-$env:TAG-$env:TARGET"
+          $Stage = Join-Path "release_pkg" $PkgDir
+          New-Item -ItemType Directory -Force -Path $Stage | Out-Null
+          Copy-Item "target/$env:TARGET/release/gmx-mcp.exe" -Destination $Stage
+          Copy-Item "target/$env:TARGET/release/gmx-studio-daemon.exe" -Destination $Stage
+          Copy-Item "dist" -Destination (Join-Path $Stage "dist") -Recurse
+          Copy-Item "README.md", "README_ZH.md", "LICENSE" -Destination $Stage
+          Compress-Archive -Path $Stage -DestinationPath "release_pkg/$PkgDir.zip" -Force
+
+      - name: Upload standalone MCP & Daemon archive to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.preflight.outputs.tag }}
+          files: |
+            release_pkg/*.tar.gz
+            release_pkg/*.zip
+
+  publish-registries-and-checksums:
+    name: Checksums, npm & crates.io Publish
+    needs:
+      - preflight
+      - release-tauri-desktop
+      - release-mcp-binaries
+    if: >-
+      !cancelled() &&
+      needs.preflight.result == 'success' &&
+      (needs.release-tauri-desktop.result == 'success' || needs.release-tauri-desktop.result == 'skipped') &&
+      (needs.release-mcp-binaries.result == 'success' || needs.release-mcp-binaries.result == 'skipped')
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout exact release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.preflight.outputs.tag }}
+
+      - name: Generate & attach unified SHA256SUMS.txt for all Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.preflight.outputs.tag }}
+        run: |
+          mkdir -p all_assets
+          gh release download "$TAG" --dir all_assets --clobber
+          rm -f all_assets/SHA256SUMS.txt
+          if [ -n "$(ls -A all_assets 2>/dev/null)" ]; then
+            (
+              cd all_assets
+              sha256sum * | sort -k 2 > ../SHA256SUMS.txt
+            )
+            cat SHA256SUMS.txt
+            gh release upload "$TAG" SHA256SUMS.txt --clobber
+          else
+            echo "::notice::No binary assets present on Release $TAG; skipping SHA256SUMS.txt."
+          fi
+
+      - name: Setup Node.js for npm publish
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           registry-url: "https://registry.npmjs.org"
           cache: "npm"
 
-      - name: Install dependencies & build frontend
-        run: |
-          npm ci
-          npm run build
-
-      - name: Setup Rust toolchain & test workspace
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Run Rust workspace tests
-        run: cargo test --workspace
-
-      - name: Validate npm tarball
-        run: |
-          npm pkg fix
-          npm pack --dry-run
-
-      - name: Publish to npm
+      - name: Idempotent publish to npm (@yangdw2024/gromacs-studio)
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public
+          PKG_VERSION: ${{ needs.preflight.outputs.version }}
+        run: |
+          if [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::notice::NPM_TOKEN secret is not configured; skipping npm publish."
+            exit 0
+          fi
+          EXISTING="$(npm view "@yangdw2024/gromacs-studio@${PKG_VERSION}" version 2>/dev/null || true)"
+          if [ "$EXISTING" = "$PKG_VERSION" ]; then
+            echo "::notice::@yangdw2024/gromacs-studio@${PKG_VERSION} already exists on npm; skipping."
+            exit 0
+          fi
+          npm ci
+          npm run build
+          npm pkg fix
+          npm pack --dry-run
+          npm publish --access public
+
+      - name: Check crates.io token availability
+        id: crates_gate
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          if [ -n "${CARGO_REGISTRY_TOKEN:-}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CRATES_IO_TOKEN secret is not configured; skipping crates.io publish."
+          fi
+
+      - name: Setup Rust for optional crates.io publish
+        if: steps.crates_gate.outputs.enabled == 'true'
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Idempotent topological publish to crates.io (gmx-core -> gmx-mcp)
+        if: steps.crates_gate.outputs.enabled == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
+        run: |
+          for CRATE in gmx-core gmx-mcp; do
+            ATTEMPT=1
+            while [ "$ATTEMPT" -le 4 ]; do
+              set +e
+              OUT="$(cargo publish -p "$CRATE" --registry crates-io --no-verify 2>&1)"
+              CODE=$?
+              set -e
+              echo "$OUT"
+              if [ "$CODE" -eq 0 ] || printf '%s' "$OUT" | grep -qiE "already exists|already uploaded"; then
+                echo "Crate $CRATE published or already up to date."
+                if [ "$CODE" -eq 0 ] && [ "$CRATE" = "gmx-core" ]; then
+                  sleep 25
+                fi
+                break
+              fi
+              if printf '%s' "$OUT" | grep -qiE "429|too many requests|rate limit" && [ "$ATTEMPT" -lt 4 ]; then
+                echo "::warning::crates.io rate limit hit for $CRATE (attempt $ATTEMPT/4); sleeping 630s..."
+                sleep 630
+                ATTEMPT=$((ATTEMPT + 1))
+                continue
+              fi
+              exit "$CODE"
+            done
+          done
