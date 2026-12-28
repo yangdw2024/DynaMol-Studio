@@ -644,6 +644,7 @@ async fn write_http(
         404 => "Not Found",
         408 => "Request Timeout",
         415 => "Unsupported Media Type",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     };
     let hdr = format!(

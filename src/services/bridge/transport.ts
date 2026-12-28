@@ -44,7 +44,8 @@ export async function hasNativeBackend(): Promise<boolean> {
 
 export function buildDaemonAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
   const token =
-    typeof localStorage !== "undefined" ? localStorage.getItem(DAEMON_TOKEN_STORAGE_KEY) : null;
+    (typeof sessionStorage !== "undefined" ? sessionStorage.getItem(DAEMON_TOKEN_STORAGE_KEY) : null) ||
+    (typeof localStorage !== "undefined" ? localStorage.getItem(DAEMON_TOKEN_STORAGE_KEY) : null);
   const headers: Record<string, string> = { ...extra };
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;

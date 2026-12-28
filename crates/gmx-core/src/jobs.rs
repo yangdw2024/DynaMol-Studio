@@ -594,7 +594,15 @@ async fn run(
         }
         let mut custom_path_val: Option<&str> = None;
         for (k, v) in &spec.env {
-            if !k.is_empty()
+            let up = k.to_ascii_uppercase();
+            let forbidden_injector = up.starts_with("LD_")
+                || up.starts_with("DYLD_")
+                || matches!(
+                    up.as_str(),
+                    "BASH_ENV" | "ENV" | "GCONV_PATH" | "IFS" | "PROMPT_COMMAND"
+                );
+            if !forbidden_injector
+                && !k.is_empty()
                 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
                 && !v.contains('\0')
             {

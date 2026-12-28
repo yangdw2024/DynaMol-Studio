@@ -395,7 +395,7 @@ def main() -> None:
             assert mdp_path.read_text(encoding="utf-8") == mdp_original, "HITL diff must not mutate file!"
 
             # 10. P0 Red-Team Regression Guards over live headless daemon:
-            # 10a. Sandbox blocks reading files outside --workspace-root
+            # 10a. Sandbox blocks reading files outside --workspace-root (both read_file_cmd and build_mdp_diff_proposal_cmd)
             err_outside_read = rpc_expect_err(
                 port,
                 token,
@@ -403,6 +403,35 @@ def main() -> None:
                 {"path": str(REPO_ROOT / "Cargo.toml")},
             )
             assert "安全拦截" in err_outside_read or "越出沙盒" in err_outside_read, err_outside_read
+
+            err_outside_diff = rpc_expect_err(
+                port,
+                token,
+                "build_mdp_diff_proposal_cmd",
+                {"mdpPath": str(REPO_ROOT / "Cargo.toml")},
+            )
+            assert "安全拦截" in err_outside_diff or "越出沙盒" in err_outside_diff, err_outside_diff
+
+            # 10a2. Local submit_job blocks LD_PRELOAD / PATH env injection when allow_shell_scripts=false
+            err_env_inj = rpc_expect_err(
+                port,
+                token,
+                "submit_job",
+                {
+                    "target": {"kind": "local", "gmx_path": "gmx"},
+                    "workDir": str(demo_dir),
+                    "specs": [
+                        {
+                            "program": "gmx",
+                            "args": ["--version"],
+                            "description": "ld preload injection",
+                            "stdin": None,
+                            "env": [["LD_PRELOAD", "/tmp/evil.so"]],
+                        }
+                    ],
+                },
+            )
+            assert "安全拦截" in err_env_inj and "LD_PRELOAD" in err_env_inj, err_env_inj
 
             # 10b. allow_shell_scripts=false blocks writing .bat/.sh/.ps1 even inside workspace
             err_script_write = rpc_expect_err(

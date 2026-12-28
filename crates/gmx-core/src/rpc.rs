@@ -134,6 +134,30 @@ pub async fn run_command_spec_captured(
     }
 }
 
+fn is_safe_scientific_env_key(key: &str) -> bool {
+    let up = key.trim().to_ascii_uppercase();
+    up.starts_with("GMX_")
+        || up.starts_with("OMP_")
+        || up.starts_with("PLUMED_")
+        || up.starts_with("DYNAMOL_")
+        || matches!(
+            up.as_str(),
+            "CUDA_VISIBLE_DEVICES"
+                | "HIP_VISIBLE_DEVICES"
+                | "ROCR_VISIBLE_DEVICES"
+                | "OPENBLAS_NUM_THREADS"
+                | "MKL_NUM_THREADS"
+        )
+}
+
+fn sandbox_read(state: &StudioRpcState, raw: &str) -> Result<PathBuf, String> {
+    resolve_sandboxed_path(state.workspace_root.as_deref(), Path::new(raw), false)
+}
+
+fn sandbox_write(state: &StudioRpcState, raw: &str) -> Result<PathBuf, String> {
+    resolve_sandboxed_path(state.workspace_root.as_deref(), Path::new(raw), true)
+}
+
 fn get_val<'a>(args: &'a Value, camel: &str, snake: &str) -> Option<&'a Value> {
     args.get(camel).or_else(|| args.get(snake))
 }
@@ -184,32 +208,38 @@ pub async fn dispatch_studio_rpc(
             serde_json::to_value(probe_host_hardware_and_gmx(opt_str("gmxBin", "gmx_bin")))
                 .map_err(|e| e.to_string())
         }
-        "inspect_workspace" => serde_json::to_value(inspect_workspace_dir(str_arg(
-            "workspaceDir",
-            "workspace_dir",
-        )))
-        .map_err(|e| e.to_string()),
+        "inspect_workspace" => {
+            let safe_dir = sandbox_read(state, str_arg("workspaceDir", "workspace_dir"))?;
+            serde_json::to_value(inspect_workspace_dir(&safe_dir.to_string_lossy()))
+                .map_err(|e| e.to_string())
+        }
         "parse_gro_preview_cmd" => {
             let max_a = u64_arg("maxAtoms", "max_atoms", 6000) as usize;
-            parse_gro_preview(Path::new(str_arg("groPath", "gro_path")), max_a)
+            let safe_path = sandbox_read(state, str_arg("groPath", "gro_path"))?;
+            parse_gro_preview(&safe_path, max_a)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "load_structure_3d_cmd" => {
             let max_s = u64_arg("maxSolventAtoms", "max_solvent_atoms", 4500) as usize;
-            load_structure_for_3d(Path::new(str_arg("path", "path")), max_s)
+            let safe_path = sandbox_read(state, str_arg("path", "path"))?;
+            load_structure_for_3d(&safe_path, max_s)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "parse_xvg_cmd" => {
             let max_p = u64_arg("maxPoints", "max_points", 2000) as usize;
-            parse_xvg_file(Path::new(str_arg("xvgPath", "xvg_path")), max_p)
+            let safe_path = sandbox_read(state, str_arg("xvgPath", "xvg_path"))?;
+            parse_xvg_file(&safe_path, max_p)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
-        "inspect_edr_cmd" => inspect_edr_summary(Path::new(str_arg("edrPath", "edr_path")))
-            .map_err(|e| e.to_string())
-            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
+        "inspect_edr_cmd" => {
+            let safe_path = sandbox_read(state, str_arg("edrPath", "edr_path"))?;
+            inspect_edr_summary(&safe_path)
+                .map_err(|e| e.to_string())
+                .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
         "audit_topology_cmd" => {
             let defines: Vec<String> = get_val(args, "defines", "defines")
                 .and_then(|v| v.as_array())
@@ -220,18 +250,27 @@ pub async fn dispatch_studio_rpc(
                         .collect()
                 })
                 .unwrap_or_default();
-            let include_dirs: Vec<std::path::PathBuf> =
-                get_val(args, "includeDirs", "include_dirs")
-                    .and_then(|v| v.as_array())
-                    .map(|arr| {
-                        arr.iter()
-                            .filter_map(|x| x.as_str().map(|s| std::path::PathBuf::from(s.trim())))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+            let raw_inc_dirs: Vec<String> = get_val(args, "includeDirs", "include_dirs")
+                .and_then(|v| v.as_array())
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|x| x.as_str().map(|s| s.trim().to_string()))
+                        .filter(|s| !s.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut include_dirs = Vec::with_capacity(raw_inc_dirs.len());
+            for d in raw_inc_dirs {
+                include_dirs.push(sandbox_read(state, &d)?);
+            }
+            let safe_top = sandbox_read(state, str_arg("topPath", "top_path"))?;
+            let safe_struct = match opt_str("structurePath", "structure_path") {
+                Some(sp) => Some(sandbox_read(state, sp)?),
+                None => None,
+            };
             audit_topology_preflight_with_includes(
-                Path::new(str_arg("topPath", "top_path")),
-                opt_str("structurePath", "structure_path").map(Path::new),
+                &safe_top,
+                safe_struct.as_deref(),
                 &defines,
                 &include_dirs,
             )
@@ -239,40 +278,47 @@ pub async fn dispatch_studio_rpc(
             .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "verify_provenance_cmd" => {
-            verify_molforge_provenance(Path::new(str_arg("workDir", "work_dir")))
+            let safe_dir = sandbox_read(state, str_arg("workDir", "work_dir"))?;
+            verify_molforge_provenance(&safe_dir)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "inspect_opv_molecules_cmd" => {
-            inspect_opv_molecules_dir(Path::new(str_arg("workDir", "work_dir")))
+            let safe_dir = sandbox_read(state, str_arg("workDir", "work_dir"))?;
+            inspect_opv_molecules_dir(&safe_dir)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "inspect_qc_couplings_cmd" => {
-            inspect_opv_qc_couplings_dir(Path::new(str_arg("workDir", "work_dir")))
+            let safe_dir = sandbox_read(state, str_arg("workDir", "work_dir"))?;
+            inspect_opv_qc_couplings_dir(&safe_dir)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
-        "build_molforge_pipeline_cmd" => build_molforge_opv_pipeline(
-            Path::new(str_arg("workDir", "work_dir")),
-            str_arg("dynamolExe", "dynamol_exe"),
-            opt_str("device", "device").unwrap_or("cuda"),
-            u64_arg("ntomp", "ntomp", 8) as usize,
-        )
-        .map_err(|e| e.to_string())
-        .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
-        "validate_gro_cmd" => serde_json::to_value(validate_gro_structure(Path::new(str_arg(
-            "groPath", "gro_path",
-        ))))
-        .map_err(|e| e.to_string()),
+        "build_molforge_pipeline_cmd" => {
+            let safe_dir = sandbox_read(state, str_arg("workDir", "work_dir"))?;
+            build_molforge_opv_pipeline(
+                &safe_dir,
+                str_arg("dynamolExe", "dynamol_exe"),
+                opt_str("device", "device").unwrap_or("cuda"),
+                u64_arg("ntomp", "ntomp", 8) as usize,
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
+        "validate_gro_cmd" => {
+            let safe_path = sandbox_read(state, str_arg("groPath", "gro_path"))?;
+            serde_json::to_value(validate_gro_structure(&safe_path)).map_err(|e| e.to_string())
+        }
         "validate_log_cmd" => {
-            serde_json::to_value(validate_md_log(Path::new(str_arg("logPath", "log_path"))))
-                .map_err(|e| e.to_string())
+            let safe_path = sandbox_read(state, str_arg("logPath", "log_path"))?;
+            serde_json::to_value(validate_md_log(&safe_path)).map_err(|e| e.to_string())
         }
         "read_md_telemetry_cmd" => {
             let off = u64_arg("byteOffset", "byte_offset", 0);
             let temp = get_val(args, "targetTempK", "target_temp_k").and_then(|v| v.as_f64());
-            read_md_telemetry_incremental(Path::new(str_arg("logPath", "log_path")), off, temp)
+            let safe_path = sandbox_read(state, str_arg("logPath", "log_path"))?;
+            read_md_telemetry_incremental(&safe_path, off, temp)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
@@ -355,7 +401,8 @@ pub async fn dispatch_studio_rpc(
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "parse_mmpbsa_results_cmd" => {
-            parse_mmpbsa_results_dat(Path::new(str_arg("datPath", "dat_path")))
+            let safe_dat = sandbox_read(state, str_arg("datPath", "dat_path"))?;
+            parse_mmpbsa_results_dat(&safe_dat)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
@@ -385,8 +432,8 @@ pub async fn dispatch_studio_rpc(
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "parse_ndx_cmd" => {
-            serde_json::to_value(parse_ndx_groups(Path::new(str_arg("ndxPath", "ndx_path"))))
-                .map_err(|e| e.to_string())
+            let safe_ndx = sandbox_read(state, str_arg("ndxPath", "ndx_path"))?;
+            serde_json::to_value(parse_ndx_groups(&safe_ndx)).map_err(|e| e.to_string())
         }
         "delete_solvent_sa_cmd" => {
             let strategy: SolventDeleteStrategy = serde_json::from_value(
@@ -395,11 +442,15 @@ pub async fn dispatch_studio_rpc(
                     .unwrap_or_else(|| json!("z_top")),
             )
             .map_err(|e| e.to_string())?;
+            let in_gro = sandbox_read(state, str_arg("inGro", "in_gro"))?;
+            let out_gro = sandbox_write(state, str_arg("outGro", "out_gro"))?;
+            let in_top = sandbox_read(state, str_arg("inTop", "in_top"))?;
+            let out_top = sandbox_write(state, str_arg("outTop", "out_top"))?;
             delete_solvent_molecules_gro(
-                Path::new(str_arg("inGro", "in_gro")),
-                Path::new(str_arg("outGro", "out_gro")),
-                Path::new(str_arg("inTop", "in_top")),
-                Path::new(str_arg("outTop", "out_top")),
+                &in_gro,
+                &out_gro,
+                &in_top,
+                &out_top,
                 str_arg("solventResname", "solvent_resname"),
                 u64_arg("deleteCount", "delete_count", 1) as usize,
                 strategy,
@@ -409,8 +460,9 @@ pub async fn dispatch_studio_rpc(
         }
         "record_maxwarn_override_cmd" => {
             let warnings = extract_grompp_warnings(str_arg("gromppOutput", "grompp_output"));
+            let safe_wd = sandbox_write(state, str_arg("workDir", "work_dir"))?;
             record_maxwarn_override_manifest(
-                Path::new(str_arg("workDir", "work_dir")),
+                &safe_wd,
                 str_arg("stepName", "step_name"),
                 get_val(args, "maxwarn", "maxwarn")
                     .and_then(|v| v.as_i64())
@@ -462,7 +514,7 @@ pub async fn dispatch_studio_rpc(
                     None
                 }
             };
-            // Enforce executable allowlist across ALL targets (Local, Wsl2, LinuxSsh)
+            // Enforce executable allowlist & safe env var policy across ALL targets
             for spec in &specs {
                 validate_studio_job_program(
                     &spec.program,
@@ -470,6 +522,15 @@ pub async fn dispatch_studio_rpc(
                     state.allow_shell_scripts,
                 )
                 .map_err(|e| e.to_string())?;
+                if !state.allow_shell_scripts {
+                    for (env_k, _) in &spec.env {
+                        if !is_safe_scientific_env_key(env_k) {
+                            return Err(format!(
+                                "安全拦截：无头沙盒模式 (allow_shell_scripts=false) 禁止注入环境变量 '{env_k}'（仅允许 GMX_*/OMP_*/CUDA_VISIBLE_DEVICES/PLUMED_*/DYNAMOL_* 等安全科学变量）"
+                            ));
+                        }
+                    }
+                }
             }
             state
                 .jobs
@@ -507,11 +568,11 @@ pub async fn dispatch_studio_rpc(
                 .map_err(|e| format!("读取文件失败: {e}"))
         }
         "rollback_backup_cmd" => {
-            let safe_path = resolve_sandboxed_path(
-                state.workspace_root.as_deref(),
-                Path::new(str_arg("path", "path")),
-                true,
-            )?;
+            let safe_path = sandbox_write(state, str_arg("path", "path"))?;
+            let bak_path = PathBuf::from(format!("{}.bak", safe_path.display()));
+            if std::fs::symlink_metadata(&bak_path).is_ok() {
+                let _ = resolve_sandboxed_path(state.workspace_root.as_deref(), &bak_path, false)?;
+            }
             rollback_backup_file(&safe_path)
                 .map(Value::Bool)
                 .map_err(|e| e.to_string())
@@ -560,30 +621,37 @@ pub async fn dispatch_studio_rpc(
         }
         "open_xtc_session_cmd" => {
             let max_solv = u64_arg("maxSolventAtoms", "max_solvent_atoms", 4500) as usize;
+            let safe_xtc = sandbox_read(state, str_arg("xtcPath", "xtc_path"))?;
+            let safe_top = match opt_str("topologyPath", "topology_path") {
+                Some(tp) => Some(sandbox_read(state, tp)?),
+                None => None,
+            };
             state
                 .xtc
-                .open_session(
-                    Path::new(str_arg("xtcPath", "xtc_path")),
-                    opt_str("topologyPath", "topology_path").map(Path::new),
-                    max_solv,
-                )
+                .open_session(&safe_xtc, safe_top.as_deref(), max_solv)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "close_xtc_session_cmd" => Ok(Value::Bool(
             state.xtc.close_session(str_arg("sessionId", "session_id")),
         )),
-        "seed_demo_workspace_cmd" => seed_demo_workspace(Path::new(str_arg("baseDir", "base_dir")))
+        "seed_demo_workspace_cmd" => {
+            let safe_base = sandbox_write(state, str_arg("baseDir", "base_dir"))?;
+            seed_demo_workspace(&safe_base)
+                .map_err(|e| e.to_string())
+                .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
+        "integrate_itp_into_top_cmd" => {
+            let safe_top = sandbox_write(state, str_arg("topPath", "top_path"))?;
+            integrate_ligand_itp_into_top(
+                &safe_top,
+                str_arg("itpRelPath", "itp_rel_path"),
+                str_arg("molName", "mol_name"),
+                u64_arg("molCount", "mol_count", 1) as usize,
+            )
+            .map(Value::String)
             .map_err(|e| e.to_string())
-            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
-        "integrate_itp_into_top_cmd" => integrate_ligand_itp_into_top(
-            Path::new(str_arg("topPath", "top_path")),
-            str_arg("itpRelPath", "itp_rel_path"),
-            str_arg("molName", "mol_name"),
-            u64_arg("molCount", "mol_count", 1) as usize,
-        )
-        .map(Value::String)
-        .map_err(|e| e.to_string()),
+        }
         "load_ssh_profiles_cmd" => {
             let Some(base) = app_state_base_dir() else {
                 return Ok(json!([]));
@@ -795,6 +863,12 @@ pub async fn dispatch_studio_rpc(
             serde_json::to_value(detect_ai_cli_bridges()).map_err(|e| e.to_string())
         }
         "run_ai_cli_bridge_cmd" => {
+            if state.workspace_root.is_some() && !state.allow_shell_scripts {
+                return Err(
+                    "安全拦截：无头守护进程默认禁止直接拉起宿主机 AI CLI（如需启用请显式传入 --allow-shell-scripts）"
+                        .into(),
+                );
+            }
             let timeout = u64_arg("timeoutSecs", "timeout_secs", 120);
             run_ai_cli_bridge(
                 str_arg("provider", "provider"),
@@ -870,15 +944,17 @@ pub async fn dispatch_studio_rpc(
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "check_binary_integrity_cmd" => {
-            check_binary_trajectory_integrity(Path::new(str_arg("filePath", "file_path")))
+            let safe_path = sandbox_read(state, str_arg("filePath", "file_path"))?;
+            check_binary_trajectory_integrity(&safe_path)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "build_smart_resume_cmd" => {
             let eng =
                 MdEngineKind::parse_opt(opt_str("engine", "engine")).map_err(|e| e.to_string())?;
+            let safe_wd = sandbox_read(state, str_arg("workDir", "work_dir"))?;
             build_smart_resume_command(
-                Path::new(str_arg("workDir", "work_dir")),
+                &safe_wd,
                 str_arg("deffnm", "deffnm"),
                 eng,
                 str_arg("exePath", "exe_path"),
@@ -898,12 +974,9 @@ pub async fn dispatch_studio_rpc(
         "evaluate_equilibration_gate_cmd" => {
             let t_ref = f64_arg("targetTempK", "target_temp_k", 300.0);
             let fmax = f64_arg("maxFmax", "max_fmax", 1000.0);
-            let snap = read_md_telemetry_incremental(
-                Path::new(str_arg("logPath", "log_path")),
-                0,
-                Some(t_ref),
-            )
-            .map_err(|e| e.to_string())?;
+            let safe_log = sandbox_read(state, str_arg("logPath", "log_path"))?;
+            let snap = read_md_telemetry_incremental(&safe_log, 0, Some(t_ref))
+                .map_err(|e| e.to_string())?;
             serde_json::to_value(evaluate_equilibration_gate(
                 str_arg("stage", "stage"),
                 &snap,
@@ -919,12 +992,14 @@ pub async fn dispatch_studio_rpc(
             let req: RunBundleExportRequest =
                 serde_json::from_value(args.get("req").cloned().unwrap_or(Value::Null))
                     .map_err(|e| e.to_string())?;
-            export_dynamol_run_bundle(Path::new(str_arg("workDir", "work_dir")), &req)
+            let safe_wd = sandbox_write(state, str_arg("workDir", "work_dir"))?;
+            export_dynamol_run_bundle(&safe_wd, &req)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "inspect_run_bundle_cmd" => {
-            inspect_dynamol_run_bundle(Path::new(str_arg("workDir", "work_dir")))
+            let safe_wd = sandbox_read(state, str_arg("workDir", "work_dir"))?;
+            inspect_dynamol_run_bundle(&safe_wd)
                 .map_err(|e| e.to_string())
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
@@ -964,9 +1039,9 @@ pub async fn dispatch_studio_rpc(
             let req: MolnovaSceneRequest =
                 serde_json::from_value(args.get("req").cloned().unwrap_or(Value::Null))
                     .map_err(|e| e.to_string())?;
+            let safe_wd = sandbox_write(state, str_arg("workDir", "work_dir"))?;
             let (p, scene) =
-                export_molnova_scene_file(Path::new(str_arg("workDir", "work_dir")), &req)
-                    .map_err(|e| e.to_string())?;
+                export_molnova_scene_file(&safe_wd, &req).map_err(|e| e.to_string())?;
             Ok(json!({
                 "scene_path": p.display().to_string(),
                 "scene": scene,
@@ -995,8 +1070,9 @@ pub async fn dispatch_studio_rpc(
             let raw_mdp = if let Some(txt) = opt_str("mdpText", "mdp_text") {
                 txt.to_string()
             } else {
-                let path = Path::new(str_arg("mdpPath", "mdp_path"));
-                read_text_file_bounded(path, MAX_TEXT_READ_BYTES).map_err(|e| e.to_string())?
+                let safe_path = sandbox_read(state, str_arg("mdpPath", "mdp_path"))?;
+                read_text_file_bounded(&safe_path, MAX_TEXT_READ_BYTES)
+                    .map_err(|e| e.to_string())?
             };
             let has_gpu = get_val(args, "hasGpu", "has_gpu")
                 .and_then(|v| v.as_bool())
