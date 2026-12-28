@@ -9,7 +9,7 @@ authors:
 repository-code: "https://github.com/yangdw2024/DynaMol-Studio"
 url: "https://github.com/yangdw2024/DynaMol-Studio"
 license: MIT
-version: "0.4.2"
+version: "0.4.3"
 date-released: "2026-12-27"
 keywords:
   - gromacs

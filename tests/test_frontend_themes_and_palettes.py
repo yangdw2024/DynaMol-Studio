@@ -79,7 +79,10 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("autoContrastTextColor", vp)
         self.assertIn("applyViewPreset", vp)
 
-        bridge = (REPO_ROOT / "src" / "services" / "tauriBridge.ts").read_text(encoding="utf-8")
+        bridge_files = [REPO_ROOT / "src" / "services" / "tauriBridge.ts"] + sorted(
+            (REPO_ROOT / "src" / "services" / "bridge").glob("*.ts")
+        )
+        bridge = "\n".join(f.read_text(encoding="utf-8") for f in bridge_files)
         self.assertIn("afterSequence", bridge)
         self.assertNotIn("afterSeq }", bridge)
         self.assertNotIn("afterSeq,", bridge)

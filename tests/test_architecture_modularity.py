@@ -1,0 +1,69 @@
+"""Architecture modularity, zero-unwrap, and Desktop/Daemon RPC parity guards."""
+
+from pathlib import Path
+import re
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+class ArchitectureModularityTests(unittest.TestCase):
+    def test_gmx_core_production_zero_unwrap(self):
+        offenders = []
+        for rs in (REPO_ROOT / "crates" / "gmx-core" / "src").rglob("*.rs"):
+            lines = rs.read_text(encoding="utf-8").splitlines()
+            in_test = False
+            for idx, line in enumerate(lines, 1):
+                if re.match(r"^\s*#\[cfg\(.*test", line):
+                    in_test = True
+                if not in_test and ".unwrap(" in line:
+                    offenders.append(f"{rs.relative_to(REPO_ROOT)}:{idx}: {line.strip()}")
+        self.assertEqual(offenders, [], f"Production .unwrap() found in gmx-core: {offenders}")
+
+    def test_src_tauri_is_thin_rpc_shell(self):
+        tauri_lib = (REPO_ROOT / "src-tauri" / "src" / "lib.rs").read_text(encoding="utf-8")
+        line_count = len(tauri_lib.splitlines())
+        self.assertLessEqual(
+            line_count,
+            200,
+            f"src-tauri/src/lib.rs must stay a thin shell over gmx_core::rpc (got {line_count} lines)",
+        )
+        self.assertIn("dispatch_studio_rpc", tauri_lib)
+        self.assertIn("invoke_studio_rpc_cmd", tauri_lib)
+
+    def test_modular_bridge_and_ecosystem_bounds(self):
+        tb_lines = len(
+            (REPO_ROOT / "src" / "services" / "tauriBridge.ts")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
+        self.assertLessEqual(tb_lines, 80, f"tauriBridge.ts should stay a thin barrel (got {tb_lines} lines)")
+
+        for bridge_file in (REPO_ROOT / "src" / "services" / "bridge").glob("*.ts"):
+            cnt = len(bridge_file.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(cnt, 550, f"Bridge module too large: {bridge_file.name} ({cnt} lines)")
+
+        eco_dir = REPO_ROOT / "crates" / "gmx-core" / "src" / "ecosystem"
+        self.assertTrue(eco_dir.is_dir(), "ecosystem should remain modularized as a directory module")
+        for eco_file in eco_dir.glob("*.rs"):
+            cnt = len(eco_file.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(cnt, 700, f"Ecosystem submodule too large: {eco_file.name} ({cnt} lines)")
+
+    def test_frontend_rpc_commands_exist_in_rust_dispatcher(self):
+        rpc_rs = (REPO_ROOT / "crates" / "gmx-core" / "src" / "rpc.rs").read_text(encoding="utf-8")
+        rpc_cmds = set(re.findall(r'^\s*"([a-z0-9_]+)"\s*=>', rpc_rs, re.M))
+
+        bridge_text = "\n".join(
+            f.read_text(encoding="utf-8")
+            for f in (REPO_ROOT / "src" / "services" / "bridge").glob("*.ts")
+        )
+        fe_cmds = set(
+            re.findall(r'invoke(?:OrPreview|StudioRpc)(?:<[^>]+>)?\(\s*"([a-z0-9_]+)"', bridge_text)
+        )
+        self.assertGreaterEqual(len(fe_cmds), 60)
+        missing = sorted(fe_cmds - rpc_cmds)
+        self.assertEqual(missing, [], f"Frontend bridge calls unknown RPC commands: {missing}")
+
+
+if __name__ == "__main__":
+    unittest.main()

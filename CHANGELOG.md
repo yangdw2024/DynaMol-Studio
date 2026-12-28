@@ -3,6 +3,17 @@
 All notable changes to **DynaMol-Studio** (formerly `GROMACS-Studio`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.3] - 2026-12-27
+
+### Changed
+- **Thin Tauri Shell & 100% Desktop/Daemon RPC Unification (`src-tauri/src/lib.rs`, `src/services/bridge/transport.ts`)**: Reduced `src-tauri/src/lib.rs` from 1,245 lines to a 78-line thin wrapper delegating all 71 non-dialog commands directly to `gmx_core::rpc::dispatch_studio_rpc` (eliminating Desktop vs. Headless Web Daemon command drift permanently).
+- **Modular Frontend Bridge (`src/services/bridge/{transport,workspace,visualization,simulation,remoteAndAi,ecosystem}.ts`)**: Decomposed the 2,008-line `tauriBridge.ts` monolith into 6 cohesive domain modules (`< 400` lines each) behind a 13-line backward-compatible barrel export.
+- **Modular Rust Ecosystem Core (`crates/gmx-core/src/ecosystem/{mod,bundle,dual_engine,molnova,provenance}.rs`)**: Decomposed the 1,689-line `ecosystem.rs` into 5 clean domain submodules with zero public API breakage.
+- **Layout Modularization (`src/layout/dockPresets.ts`, `src/layout/StudioFooter.tsx`)**: Extracted Dockview presets and footer notice drawer from `src/App.tsx`.
+
+### Added
+- **Automated Architecture & Modularity Gate (`tests/test_architecture_modularity.py`)**: Enforces `0 .unwrap()` in `gmx-core` production code, `src-tauri/src/lib.rs <= 200` lines, modular bridge/ecosystem size caps, and 100% frontend-to-Rust RPC command parity.
+
 ## [0.4.2] - 2026-12-27
 
 ### Added

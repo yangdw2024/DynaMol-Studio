@@ -19,10 +19,8 @@ import {
   Columns,
   Cpu,
   ExternalLink,
-  FileCode2,
   FolderOpen,
   Gauge,
-  LayoutGrid,
   LineChart,
   Maximize2,
   Minimize2,
@@ -75,6 +73,13 @@ import { HardwareTunerPanel } from "./panels/HardwareTunerPanel";
 import { useWorkspaceProfile, type WorkspaceProfile } from "./hooks/useWorkspaceProfile";
 import { WorkspaceFolderModal } from "./components/WorkspaceFolderModal";
 import {
+  PANEL_CATALOG,
+  applyPresetLayout,
+  type PanelId,
+  type PresetId,
+} from "./layout/dockPresets";
+import { StudioFooter } from "./layout/StudioFooter";
+import {
   DEFAULT_FONT_SIZE,
   FONT_PRESETS,
   MAX_FONT_SIZE,
@@ -84,45 +89,6 @@ import {
   clampFontSize,
   loadAppearanceSettings,
 } from "./utils/appearance";
-
-type PresetId = "simulation" | "viewer3d" | "analysis" | "split";
-
-type PanelId =
-  | "explorer"
-  | "md"
-  | "ecosystem"
-  | "tuner"
-  | "viewer3d"
-  | "xvg"
-  | "editor"
-  | "omni"
-  | "structure"
-  | "trajectory"
-  | "analysis"
-  | "sampling"
-  | "mmpbsa"
-  | "script"
-  | "mcp"
-  | "terminal";
-
-const PANEL_CATALOG: Record<PanelId, { title: string; component: PanelId }> = {
-  explorer: { title: "工作区文件", component: "explorer" },
-  ecosystem: { title: "双引擎 · OPV 联动", component: "ecosystem" },
-  tuner: { title: "GPU 调优 · MDP 医生", component: "tuner" },
-  md: { title: "MD 12 步流程", component: "md" },
-  viewer3d: { title: "3D 分子视口", component: "viewer3d" },
-  xvg: { title: "XVG / CSV 出版绘图", component: "xvg" },
-  editor: { title: "MDP / 代码编辑器", component: "editor" },
-  omni: { title: "GROMACS 全命令库 (90+)", component: "omni" },
-  structure: { title: "结构与拓扑工具", component: "structure" },
-  trajectory: { title: "轨迹 PBC 预处理", component: "trajectory" },
-  analysis: { title: "轨迹分析计算", component: "analysis" },
-  sampling: { title: "增强采样 / PLUMED", component: "sampling" },
-  mmpbsa: { title: "MMPBSA 自由能", component: "mmpbsa" },
-  script: { title: "脚本与 SLURM", component: "script" },
-  mcp: { title: "AI 智能体 · MCP", component: "mcp" },
-  terminal: { title: "运行终端 & 作业中心", component: "terminal" },
-};
 
 interface StudioContextValue {
   lang: Language;
@@ -480,71 +446,6 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
     );
   },
 };
-
-function applyPresetLayout(api: DockviewApi, preset: PresetId, profile: WorkspaceProfile = "standard") {
-  api.clear();
-
-  const add = (id: PanelId, pos?: any) =>
-    api.addPanel({
-      id,
-      component: id,
-      title: PANEL_CATALOG[id].title,
-      position: pos,
-    });
-
-  if (preset === "simulation") {
-    const main = add(profile === "opv_ecosystem" ? "ecosystem" : "md");
-    if (profile === "opv_ecosystem") {
-      add("md" as PanelId, { referencePanel: main });
-    } else {
-      add("ecosystem", { referencePanel: main });
-    }
-    add("tuner", { referencePanel: main });
-    // md / ecosystem mounted above via WorkspaceProfile
-    add("omni", { referencePanel: main });
-    add("structure", { referencePanel: main });
-    add("trajectory", { referencePanel: main });
-    add("analysis", { referencePanel: main });
-    add("editor", { referencePanel: main });
-    add("viewer3d", { referencePanel: main });
-    add("xvg", { referencePanel: main });
-    add("mcp", { referencePanel: main });
-    main.api.setActive();
-
-    const explorer = add("explorer", { referencePanel: main, direction: "left" });
-    explorer.group.api.setSize({ width: 235 });
-
-    const term = add("terminal", { referencePanel: main, direction: "below" });
-    term.group.api.setSize({ height: 250 });
-  } else if (preset === "viewer3d") {
-    const v3d = add("viewer3d");
-    const explorer = add("explorer", { referencePanel: v3d, direction: "left" });
-    explorer.group.api.setSize({ width: 235 });
-    v3d.api.setActive();
-  } else if (preset === "analysis") {
-    const xvg = add("xvg");
-    const analysis = add("analysis", { referencePanel: xvg, direction: "left" });
-    add("trajectory", { referencePanel: analysis });
-    add("explorer", { referencePanel: analysis });
-    analysis.api.setActive();
-    analysis.group.api.setSize({ width: 420 });
-    const term = add("terminal", { referencePanel: xvg, direction: "below" });
-    term.group.api.setSize({ height: 170 });
-  } else {
-    // split: left workflow/editor + right 3D/XVG
-    const left = add("md");
-    add("editor", { referencePanel: left });
-    add("explorer", { referencePanel: left });
-    left.api.setActive();
-
-    const right = add("viewer3d", { referencePanel: left, direction: "right" });
-    add("xvg", { referencePanel: right });
-    right.api.setActive();
-
-    const term = add("terminal", { referencePanel: left, direction: "below" });
-    term.group.api.setSize({ height: 175 });
-  }
-}
 
 export const App: React.FC = () => {
   const [lang] = useState<Language>("zh");
@@ -1299,103 +1200,17 @@ export const App: React.FC = () => {
           />
         </main>
 
-        {/* Default-collapsed single-line notice drawer (CapabilityNotice pattern) */}
-        {noticeExpanded && (
-          <div
-            className="shrink-0 px-3 py-2 text-[11px] flex flex-wrap items-center justify-between gap-2"
-            style={{
-              backgroundColor: "var(--bg-panel)",
-              borderTop: "1px solid var(--border-subtle)",
-              color: "var(--text-secondary)",
-            }}
-          >
-            <span>
-              <strong>能力边界提示：</strong>
-              {isTauriRuntime()
-                ? "当前为桌面端运行时，退出码 0 仅表示进程成功结束，不代表力场/系综/收敛科学校验已通过；请结合 .gro/.log 与平衡判据核查。"
-                : "当前为浏览器预览模式（使用示例数据展示 UI），真实 GROMACS 计算请在 Tauri 桌面端执行。"}
-              {" · "}默认 <code>-maxwarn 0</code>{" · "}区分「回滚（恢复 .bak）」与「复用（载入已有 .xvg/.gro）」。
-            </span>
-            <button
-              type="button"
-              onClick={() => setNoticeExpanded(false)}
-              className="hover:underline shrink-0"
-              style={{ color: "var(--accent)" }}
-            >
-              收起
-            </button>
-          </div>
-        )}
-
-        {/* ── 极简状态底栏 (24px) ─────────────────────────────────────────── */}
-        <footer
-          className="h-6 shrink-0 px-3 flex items-center justify-between text-[11px] font-mono"
-          style={{
-            backgroundColor: "var(--bg-subtle)",
-            borderTop: "1px solid var(--border-subtle)",
-            color: "var(--text-muted)",
-          }}
-        >
-          <div className="flex items-center gap-3 truncate">
-            <span>
-              状态:{" "}
-              <strong style={{ color: isRunning ? "var(--accent)" : "var(--ok)" }}>
-                {isRunning
-                  ? `运行中 (step=${job?.latest_step ?? "…"})`
-                  : isTauriRuntime()
-                  ? "桌面引擎就绪"
-                  : "浏览器预览"}
-              </strong>
-            </span>
-            <span>
-              文件: .gro({overview?.gro_files?.length ?? 0}) · .xvg(
-              {overview?.xvg_files?.length ?? 0}) · .mdp({overview?.mdp_files?.length ?? 0})
-            </span>
-            <button
-              type="button"
-              onClick={() => setNoticeExpanded((v) => !v)}
-              className="hover:underline shrink-0"
-              style={{ color: "var(--text-secondary)" }}
-            >
-              {noticeExpanded ? "隐藏边界提示" : "科学边界提示 ▾"}
-            </button>
-          </div>
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("terminal")}
-              className="hover:underline flex items-center gap-1"
-            >
-              <Terminal className="w-3 h-3" />
-              终端
-            </button>
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("omni")}
-              className="hover:underline flex items-center gap-1"
-            >
-              <Terminal className="w-3 h-3" />
-              全命令库
-            </button>
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("editor")}
-              className="hover:underline flex items-center gap-1"
-            >
-              <FileCode2 className="w-3 h-3" />
-              编辑器
-            </button>
-            <button
-              type="button"
-              onClick={() => switchPreset(activePreset)}
-              className="hover:underline flex items-center gap-1"
-              title="重置当前布局预设"
-            >
-              <LayoutGrid className="w-3 h-3" />
-              重置布局
-            </button>
-          </div>
-        </footer>
+        <StudioFooter
+          isRunning={isRunning}
+          job={job}
+          overview={overview}
+          noticeExpanded={noticeExpanded}
+          activePreset={activePreset}
+          onToggleNotice={() => setNoticeExpanded((v) => !v)}
+          onCloseNotice={() => setNoticeExpanded(false)}
+          onOpenPanel={(id) => openOrFocusPanel(id)}
+          onResetPreset={switchPreset}
+        />
 
         {/* Modals */}
         <ServerChannelModal
