@@ -143,3 +143,9 @@ jobs:
             --dist-dir dist \
             --require-real-gmx \
             --gmx-bin gmx
+
+      - name: Run Dual-Engine RunBundle + Provenance + Telemetry JSONL + SSH Tunnel + HITL Diff E2E
+        run: |
+          python -B tests/ci_dual_engine_bundle_e2e.py \
+            --daemon-bin target/debug/gmx-studio-daemon \
+            --dist-dir dist

@@ -73,6 +73,19 @@ pub struct JobLog {
     pub text: String,
 }
 
+/// Maximum simultaneous active MD/analysis jobs across distinct working directories.
+pub const MAX_CONCURRENT_JOBS: usize = 4;
+
+fn infer_job_engine(commands: &[CommandSpec]) -> String {
+    for spec in commands {
+        let lower = spec.program.to_ascii_lowercase();
+        if lower.contains("dynamol") {
+            return "dynamol".into();
+        }
+    }
+    "gromacs".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct JobSnapshot {
     pub id: String,
@@ -94,6 +107,10 @@ pub struct JobSnapshot {
     pub owner_pid: Option<u32>,
     #[serde(default)]
     pub child_pid: Option<u32>,
+    #[serde(default)]
+    pub engine: Option<String>,
+    #[serde(default)]
+    pub scheduler_job_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -180,21 +197,32 @@ impl Jobs {
             .iter()
             .map(|spec| spec.description.clone())
             .collect();
+        let engine = infer_job_engine(&commands);
         let prepared: Vec<_> = commands
             .into_iter()
             .map(|spec| prepare(&target, &work_dir, spec))
             .collect::<Result<_, _>>()?;
+        let req_key = normalize_workdir_key(kind, &directory);
         let mut registry = lock_unpoisoned(&self.registry);
-        if registry.values().any(|job| {
-            matches!(
-                lock_unpoisoned(job).snapshot.status,
-                JobStatus::Running | JobStatus::Cancelling
-            )
-        }) {
-            return Err("A job is already active in this session".into());
+        let mut active_count = 0usize;
+        for job in registry.values() {
+            let snap = &lock_unpoisoned(job).snapshot;
+            if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling) {
+                active_count += 1;
+                if normalize_workdir_key(&snap.target, &snap.work_dir) == req_key {
+                    return Err(format!(
+                        "安全互斥拦截：同一工作目录正在被另一活动作业 ({}) 占用，请等待其完成或先停止后再提交。",
+                        snap.id
+                    ));
+                }
+            }
+        }
+        if active_count >= MAX_CONCURRENT_JOBS {
+            return Err(format!(
+                "并发作业槽已满（最多同时运行 {MAX_CONCURRENT_JOBS} 个独立目录作业），请等待已有作业完成或取消后再提交。"
+            ));
         }
         if let Some(ref sdir) = self.state_dir {
-            let req_key = normalize_workdir_key(kind, &directory);
             if let Ok(entries) = std::fs::read_dir(sdir) {
                 for entry in entries.flatten() {
                     if entry.path().is_dir() {
@@ -243,6 +271,8 @@ impl Jobs {
                 report_error: None,
                 owner_pid: Some(std::process::id()),
                 child_pid: None,
+                engine: Some(engine),
+                scheduler_job_id: None,
             },
             cancel: Some(sender),
             sequence: 0,
@@ -1045,6 +1075,8 @@ mod tests {
             report_error: None,
             owner_pid: Some(999_999_999),
             child_pid: None,
+            engine: Some("gromacs".into()),
+            scheduler_job_id: None,
         };
         persist_snapshot(&dir, &snap);
         let loaded = jobs.status("orphan-1").unwrap();
@@ -1069,6 +1101,8 @@ mod tests {
             report_error: None,
             owner_pid: Some(std::process::id()),
             child_pid: None,
+            engine: Some("gromacs".into()),
+            scheduler_job_id: None,
         };
         persist_snapshot(&dir, &live_snap);
         let live_loaded = jobs.status("live-cross-proc-1").unwrap();
@@ -1097,6 +1131,8 @@ mod tests {
             report_error: None,
             owner_pid: Some(std::process::id()),
             child_pid: None,
+            engine: Some("gromacs".into()),
+            scheduler_job_id: None,
         };
         persist_snapshot(&dir, &active_wd_snap);
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -1136,6 +1172,8 @@ mod tests {
                 report_error: None,
                 owner_pid: Some(std::process::id()),
                 child_pid: None,
+                engine: Some("gromacs".into()),
+                scheduler_job_id: None,
             };
             persist_snapshot(&dir, &recycled_snap);
             let rec_loaded = jobs.status("recycled-pid-1").unwrap();
@@ -1144,5 +1182,78 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&work_dir);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn concurrent_jobs_across_distinct_workdirs_succeed_and_infer_engine() {
+        assert_eq!(
+            infer_job_engine(&[CommandSpec::new("dynamol", vec!["run".into()], "run")]),
+            "dynamol"
+        );
+        assert_eq!(
+            infer_job_engine(&[CommandSpec::new("gmx", vec!["mdrun".into()], "mdrun")]),
+            "gromacs"
+        );
+
+        let base = std::env::temp_dir().join(format!("gmx_multi_job_{}", std::process::id()));
+        let dir_a = base.join("slot_a");
+        let dir_b = base.join("slot_b");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&dir_a).unwrap();
+        std::fs::create_dir_all(&dir_b).unwrap();
+
+        let jobs = Jobs::default();
+        let make_sleep = || {
+            #[cfg(windows)]
+            {
+                CommandSpec::new(
+                    "powershell.exe",
+                    vec![
+                        "-NoProfile".into(),
+                        "-Command".into(),
+                        "Start-Sleep -Seconds 15".into(),
+                    ],
+                    "concurrent slot",
+                )
+            }
+            #[cfg(not(windows))]
+            {
+                CommandSpec::new("sleep", vec!["15".into()], "concurrent slot")
+            }
+        };
+
+        let id_a = jobs
+            .submit(
+                ExecutionTarget::default(),
+                dir_a.display().to_string(),
+                vec![make_sleep()],
+            )
+            .unwrap();
+        // Same directory must still be blocked
+        assert!(jobs
+            .submit(
+                ExecutionTarget::default(),
+                dir_a.display().to_string(),
+                vec![make_sleep()],
+            )
+            .is_err());
+        // Distinct directory must succeed concurrently
+        let id_b = jobs
+            .submit(
+                ExecutionTarget::default(),
+                dir_b.display().to_string(),
+                vec![make_sleep()],
+            )
+            .unwrap();
+        assert_ne!(id_a, id_b);
+        assert_eq!(
+            jobs.status(&id_a).unwrap().engine.as_deref(),
+            Some("gromacs")
+        );
+
+        let _ = jobs.cancel(&id_a);
+        let _ = jobs.cancel(&id_b);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

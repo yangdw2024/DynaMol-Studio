@@ -649,3 +649,23 @@ export interface OpvQcCouplingsV1 {
   rel_file: string;
 }
 
+export interface SshTunnelPlan {
+  tunnel_command: CommandSpec;
+  tunnel_cli_preview: string;
+  remote_daemon_command: string;
+  local_url: string;
+  note: string;
+}
+
+export interface MdpDiffProposal {
+  file_path: string;
+  stage_detected: string;
+  estimated_speedup_range: string;
+  has_changes: boolean;
+  findings_count: number;
+  unified_diff: string;
+  patched_mdp: string;
+  summary: string;
+}
+
+

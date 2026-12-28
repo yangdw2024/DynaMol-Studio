@@ -670,6 +670,87 @@ pub fn build_scp_pull_command(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SshTunnelPlan {
+    pub tunnel_command: CommandSpec,
+    pub tunnel_cli_preview: String,
+    pub remote_daemon_command: String,
+    pub local_url: String,
+    pub note: String,
+}
+
+/// Build a fail-closed SSH local port-forwarding plan (`ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote>`)
+/// so users can stream multi-GB remote HPC `.xtc`/`.dmtj`/`.edr` files via a remote `dynamol-daemon`
+/// without downloading trajectories locally.
+pub fn build_ssh_daemon_tunnel_cmd(
+    host: &str,
+    port: u16,
+    username: &str,
+    identity_file: Option<&str>,
+    local_port: u16,
+    remote_port: u16,
+) -> Result<SshTunnelPlan, CoreError> {
+    let (clean_host, clean_user, clean_key) =
+        validate_ssh_target(host, port, username, identity_file)?;
+    if local_port < 1024 || remote_port < 1024 {
+        return Err(CoreError::Validation(
+            "安全拦截：SSH 隧道本地端口与远端守护进程端口均须 >= 1024（禁止绑定特权端口）".into(),
+        ));
+    }
+
+    let forward_spec = format!("127.0.0.1:{local_port}:127.0.0.1:{remote_port}");
+    let mut args = vec![
+        "-p".into(),
+        port.to_string(),
+        "-o".into(),
+        "BatchMode=yes".into(),
+        "-o".into(),
+        "ConnectTimeout=10".into(),
+        "-o".into(),
+        "ExitOnForwardFailure=yes".into(),
+        "-o".into(),
+        "ServerAliveInterval=30".into(),
+        "-o".into(),
+        "ServerAliveCountMax=3".into(),
+        "-o".into(),
+        "StrictHostKeyChecking=yes".into(),
+        "-N".into(),
+        "-L".into(),
+        forward_spec,
+    ];
+    if let Some(key) = clean_key {
+        args.push("-i".into());
+        args.push(key);
+    }
+    args.push(format!("{clean_user}@{clean_host}"));
+
+    let mut preview_tokens = vec!["ssh".to_string()];
+    preview_tokens.extend(args.iter().map(|a| {
+        if a.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'-' | b'_' | b'.' | b':' | b'=' | b'@' | b'/' | b'~')
+        }) {
+            a.clone()
+        } else {
+            posix_shell_quote(a)
+        }
+    }));
+
+    let tunnel_command = CommandSpec::new(
+        "ssh",
+        args,
+        &format!("建立零下载 SSH 守护进程隧道 (127.0.0.1:{local_port} -> 127.0.0.1:{remote_port})"),
+    );
+
+    Ok(SshTunnelPlan {
+        tunnel_command,
+        tunnel_cli_preview: preview_tokens.join(" "),
+        remote_daemon_command: format!("dynamol-daemon --port {remote_port}"),
+        local_url: format!("http://127.0.0.1:{local_port}"),
+        note: "步骤：① 在远端 HPC 节点运行 dynamol-daemon（仅绑定 127.0.0.1 回环 + 一次性 Bearer Token）；② 在本机终端执行上方 ssh -N -L 隧道命令；③ 浏览器打开本地 URL 即可零下载实时流式检视远端数十 GB .xtc/.dmtj 轨迹与 .edr 曲线。".into(),
+    })
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SlurmJobConfig {
     pub job_name: String,
     pub partition: String,
@@ -898,5 +979,42 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&bak).unwrap(), "old content");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ssh_daemon_tunnel_builder_guards_ports_and_host() {
+        let plan = build_ssh_daemon_tunnel_cmd(
+            "hpc.example.org",
+            2222,
+            "alice",
+            Some("~/.ssh/id_ed25519"),
+            18765,
+            18765,
+        )
+        .unwrap();
+        assert_eq!(plan.tunnel_command.program, "ssh");
+        assert!(plan
+            .tunnel_command
+            .args
+            .contains(&"127.0.0.1:18765:127.0.0.1:18765".to_string()));
+        assert!(plan
+            .tunnel_command
+            .args
+            .contains(&"ExitOnForwardFailure=yes".to_string()));
+        assert_eq!(plan.local_url, "http://127.0.0.1:18765");
+        assert_eq!(plan.remote_daemon_command, "dynamol-daemon --port 18765");
+
+        // Privileged ports must be rejected
+        assert!(
+            build_ssh_daemon_tunnel_cmd("hpc.example.org", 22, "alice", None, 80, 18765).is_err()
+        );
+        assert!(
+            build_ssh_daemon_tunnel_cmd("hpc.example.org", 22, "alice", None, 18765, 443).is_err()
+        );
+        // Host injection must be rejected
+        assert!(
+            build_ssh_daemon_tunnel_cmd("hpc.example.org;id", 22, "alice", None, 18765, 18765)
+                .is_err()
+        );
     }
 }

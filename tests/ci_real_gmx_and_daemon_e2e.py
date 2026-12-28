@@ -145,7 +145,8 @@ def main() -> None:
                     st, body = http_req(port, "GET", "/api/health")
                     if st == 200:
                         h = json.loads(body.decode("utf-8"))
-                        assert h["ok"] is True and h["version"] == "0.4.1", h
+                        pkg_ver = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+                        assert h["ok"] is True and h["version"] == pkg_ver, h
                         healthy = True
                         break
                 except OSError:

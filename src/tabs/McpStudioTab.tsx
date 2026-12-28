@@ -16,10 +16,12 @@ import type {
   AiCliBridgeInfo,
   CommandSpec,
   Language,
+  MdpDiffProposal,
   WorkspaceOverview,
 } from "../types/gromacs";
 import {
   buildDiagnosticPrompt,
+  buildMdpDiffProposal,
   buildResumeMdrun,
   detectAiCliBridges,
   getMcpClientConfig,
@@ -30,6 +32,7 @@ import {
   runAiCliBridge,
   runOpenAiCompatibleChat,
   validateAiEndpoint,
+  writeFile,
 } from "../services/tauriBridge";
 import { triggerTextDownload } from "../utils/chartTheme";
 
@@ -105,6 +108,8 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
 
   // Action Preview (explicit human confirmation before executing any suggested action)
   const [pendingAction, setPendingAction] = useState<CommandSpec | null>(null);
+  const [pendingDiff, setPendingDiff] = useState<MdpDiffProposal | null>(null);
+  const [diffStatusMsg, setDiffStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
     getMcpClientConfig().then(setConfigJson);
@@ -237,6 +242,45 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
     }
   };
 
+  const prepareMdpDiffSuggestion = async () => {
+    setStatusError(null);
+    setDiffStatusMsg(null);
+    setBusy(true);
+    try {
+      const mdpName = overview?.mdp_files?.[0] || "npt.mdp";
+      const sep = workDir.includes("\\") ? "\\" : "/";
+      const fullPath = `${workDir.replace(/[/\\]+$/, "")}${sep}${mdpName}`;
+      const env = await probeEnvironment();
+      const proposal = await buildMdpDiffProposal({
+        mdpPath: fullPath,
+        cpuLogicalThreads: env.cpu_threads || 8,
+        hasGpu: true,
+      });
+      setPendingDiff(proposal);
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyPendingDiff = async () => {
+    if (!pendingDiff || !pendingDiff.has_changes) return;
+    setStatusError(null);
+    setBusy(true);
+    try {
+      await writeFile(pendingDiff.file_path, pendingDiff.patched_mdp);
+      const notice = `已人工确认并写入 MDP 补丁（原文件已自动保留 .bak 备份）：${pendingDiff.file_path}`;
+      setDiffStatusMsg(notice);
+      onAppendLog?.("system", notice);
+      setPendingDiff(null);
+    } catch (err) {
+      setStatusError(String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const activeBridge = bridges.find((b) => b.id === selectedCli);
 
   return (
@@ -323,6 +367,15 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
             </button>
             <button
               type="button"
+              disabled={busy}
+              onClick={prepareMdpDiffSuggestion}
+              className="gmx-btn gmx-btn-sm"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              生成 MDP 性能补丁 Diff
+            </button>
+            <button
+              type="button"
               onClick={handleExportReport}
               className="gmx-btn gmx-btn-sm"
             >
@@ -343,6 +396,81 @@ export const McpStudioTab: React.FC<McpStudioTabProps> = ({
           }}
         >
           {statusError}
+        </div>
+      )}
+
+      {diffStatusMsg && (
+        <div
+          className="rounded-lg px-3 py-2 text-[11.5px]"
+          style={{
+            backgroundColor: "var(--ok-soft)",
+            border: "1px solid var(--ok)",
+            color: "var(--ok)",
+          }}
+        >
+          {diffStatusMsg}
+        </div>
+      )}
+
+      {/* Pending HITL MDP Unified Diff — MUST be explicitly approved by human */}
+      {pendingDiff && (
+        <div
+          className="rounded-xl p-3 space-y-2"
+          style={{
+            backgroundColor: "var(--bg-subtle)",
+            border: "1px solid var(--accent-border)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold flex items-center gap-1.5" style={{ color: "var(--accent)" }}>
+              <ShieldCheck className="w-4 h-4" />
+              MDP 参数 Unified Diff 补丁预览（HITL 人工确认）
+            </span>
+            <div className="flex items-center gap-1.5">
+              {pendingDiff.has_changes && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={applyPendingDiff}
+                  className="gmx-btn gmx-btn-sm gmx-btn-primary"
+                >
+                  <Check className="w-3 h-3" />
+                  批准并写入（自动 .bak 备份）
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setPendingDiff(null)}
+                className="gmx-btn gmx-btn-sm"
+              >
+                忽略
+              </button>
+            </div>
+          </div>
+          <div className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
+            {pendingDiff.summary}
+          </div>
+          {pendingDiff.has_changes && (
+            <pre
+              className="font-mono text-[11px] px-3 py-2 rounded-lg max-h-56 overflow-auto whitespace-pre-wrap break-words"
+              style={{ backgroundColor: "var(--bg-code)", color: "var(--text-primary)" }}
+            >
+              {pendingDiff.unified_diff.split("\n").map((line, idx) => {
+                const color = line.startsWith("+") && !line.startsWith("+++")
+                  ? "var(--ok)"
+                  : line.startsWith("-") && !line.startsWith("---")
+                  ? "var(--danger)"
+                  : line.startsWith("@@")
+                  ? "var(--accent)"
+                  : "var(--text-primary)";
+                return (
+                  <div key={idx} style={{ color }}>
+                    {line}
+                  </div>
+                );
+              })}
+            </pre>
+          )}
         </div>
       )}
 

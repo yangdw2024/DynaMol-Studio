@@ -1,9 +1,11 @@
 import type {
   AiCliBridgeInfo,
+  MdpDiffProposal,
   MdTelemetrySnapshot,
   SchedulerKind,
   SlurmJobConfig,
   SshProfile,
+  SshTunnelPlan,
 } from "../../types/gromacs";
 import { invokeOrPreview, invokeStudioRpc } from "./transport";
 
@@ -251,5 +253,69 @@ export async function getMcpClientConfig(binaryPath?: string): Promise<string> {
         null,
         2
       )
+  );
+}
+
+export async function buildSshDaemonTunnel(params: {
+  host: string;
+  port: number;
+  username: string;
+  identityFile: string | null;
+  localPort: number;
+  remotePort: number;
+}): Promise<SshTunnelPlan> {
+  return invokeOrPreview<SshTunnelPlan>("build_ssh_daemon_tunnel_cmd", params, () => {
+    const lp = Math.max(1024, Math.min(65535, Math.floor(params.localPort || 18765)));
+    const rp = Math.max(1024, Math.min(65535, Math.floor(params.remotePort || 18765)));
+    const keyPart = params.identityFile ? ` -i ${params.identityFile}` : "";
+    const cli = `ssh -p ${params.port || 22} -o BatchMode=yes -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=yes -N -L 127.0.0.1:${lp}:127.0.0.1:${rp}${keyPart} ${params.username}@${params.host}`;
+    return {
+      tunnel_command: {
+        program: "ssh",
+        args: ["-p", String(params.port || 22), "-N", "-L", `127.0.0.1:${lp}:127.0.0.1:${rp}`, `${params.username}@${params.host}`],
+        description: `建立零下载 SSH 守护进程隧道 (127.0.0.1:${lp} -> 127.0.0.1:${rp})`,
+        stdin: null,
+      },
+      tunnel_cli_preview: cli,
+      remote_daemon_command: `dynamol-daemon --port ${rp}`,
+      local_url: `http://127.0.0.1:${lp}`,
+      note: "浏览器预览生成的命令模板；在桌面端或守护进程中将执行完整 Fail-Closed 字符与端口校验。",
+    };
+  });
+}
+
+export async function buildMdpDiffProposal(params: {
+  mdpPath: string;
+  mdpText?: string | null;
+  cpuLogicalThreads?: number;
+  hasGpu?: boolean;
+}): Promise<MdpDiffProposal> {
+  return invokeOrPreview<MdpDiffProposal>(
+    "build_mdp_diff_proposal_cmd",
+    {
+      mdpPath: params.mdpPath,
+      mdpText: params.mdpText ?? null,
+      cpuLogicalThreads: params.cpuLogicalThreads ?? 8,
+      hasGpu: params.hasGpu ?? true,
+    },
+    () => ({
+      file_path: params.mdpPath,
+      stage_detected: "npt",
+      estimated_speedup_range: "1.4x - 2.3x (预览示例)",
+      has_changes: true,
+      findings_count: 2,
+      unified_diff: [
+        `--- a/${params.mdpPath.split(/[\\/]/).pop() || "npt.mdp"}`,
+        `+++ b/${params.mdpPath.split(/[\\/]/).pop() || "npt.mdp"}`,
+        "@@ -1,4 +1,4 @@",
+        " integrator = md",
+        "-pcoupl = berendsen",
+        "+pcoupl = C-rescale",
+        "-tau_p = 0.5",
+        "+tau_p = 5.0",
+      ].join("\n"),
+      patched_mdp: "integrator = md\npcoupl = C-rescale\ntau_p = 5.0\n",
+      summary: "浏览器预览示例补丁；真实工作区 .mdp 参数审计请在桌面端或守护进程模式执行。",
+    })
   );
 }

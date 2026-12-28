@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from "react";
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Cpu,
   Download,
   FolderSearch,
+  Link2,
   Plus,
   RefreshCw,
   Server,
@@ -12,8 +15,15 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { ExecutionTarget, Language, SchedulerKind, SshProfile } from "../types/gromacs";
+import type {
+  ExecutionTarget,
+  Language,
+  SchedulerKind,
+  SshProfile,
+  SshTunnelPlan,
+} from "../types/gromacs";
 import {
+  buildSshDaemonTunnel,
   listRemoteDir,
   loadSshProfiles,
   probeEnvironment,
@@ -94,6 +104,10 @@ export const ServerChannelModal: React.FC<ServerChannelModalProps> = ({
   const [pullingFile, setPullingFile] = useState<string | null>(null);
   const [probeFailed, setProbeFailed] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [tunnelLocalPort, setTunnelLocalPort] = useState(18765);
+  const [tunnelRemotePort, setTunnelRemotePort] = useState(18765);
+  const [tunnelPlan, setTunnelPlan] = useState<SshTunnelPlan | null>(null);
+  const [tunnelCopied, setTunnelCopied] = useState<"ssh" | "remote" | null>(null);
 
   const runEnvProbe = async () => {
     try {
@@ -800,6 +814,113 @@ export const ServerChannelModal: React.FC<ServerChannelModalProps> = ({
                     )}
                   </div>
                 )}
+
+                {/* Zero-Download Remote HPC Daemon SSH Tunnel */}
+                <div
+                  className="rounded-lg p-3 space-y-2"
+                  style={{
+                    backgroundColor: "var(--bg-panel)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-semibold flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
+                      零下载远端 Web 守护进程 SSH 隧道 (Zero-Download HPC Streaming)
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!canQuerySsh}
+                      onClick={async () => {
+                        setFormError(null);
+                        try {
+                          const plan = await buildSshDaemonTunnel({
+                            ...sshParams,
+                            localPort: Number(tunnelLocalPort) || 18765,
+                            remotePort: Number(tunnelRemotePort) || 18765,
+                          });
+                          setTunnelPlan(plan);
+                        } catch (err) {
+                          setFormError(String(err));
+                        }
+                      }}
+                      className="gmx-btn gmx-btn-sm"
+                    >
+                      生成隧道命令
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2">
+                    <label className="space-y-1">
+                      <span className="gmx-label">本地映射端口 (&gt;= 1024)</span>
+                      <input
+                        type="number"
+                        min={1024}
+                        max={65535}
+                        value={tunnelLocalPort}
+                        onChange={(e) => setTunnelLocalPort(Number(e.target.value))}
+                        className="gmx-input h-[28px] font-mono text-[11px]"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="gmx-label">远端守护进程端口 (&gt;= 1024)</span>
+                      <input
+                        type="number"
+                        min={1024}
+                        max={65535}
+                        value={tunnelRemotePort}
+                        onChange={(e) => setTunnelRemotePort(Number(e.target.value))}
+                        className="gmx-input h-[28px] font-mono text-[11px]"
+                      />
+                    </label>
+                  </div>
+                  {tunnelPlan && (
+                    <div className="space-y-1.5 text-[10.5px]">
+                      <div style={{ color: "var(--text-secondary)" }}>{tunnelPlan.note}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">① 远端 HPC 节点启动守护进程：</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(tunnelPlan.remote_daemon_command);
+                            setTunnelCopied("remote");
+                            setTimeout(() => setTunnelCopied(null), 1500);
+                          }}
+                          className="gmx-btn gmx-btn-sm h-[22px] text-[10px]"
+                        >
+                          {tunnelCopied === "remote" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {tunnelCopied === "remote" ? "已复制" : "复制"}
+                        </button>
+                      </div>
+                      <pre
+                        className="font-mono text-[10.5px] p-2 rounded overflow-x-auto"
+                        style={{ backgroundColor: "var(--bg-code)" }}
+                      >
+                        {tunnelPlan.remote_daemon_command}
+                      </pre>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold">② 本机建立 SSH 隧道（打开 {tunnelPlan.local_url}）：</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(tunnelPlan.tunnel_cli_preview);
+                            setTunnelCopied("ssh");
+                            setTimeout(() => setTunnelCopied(null), 1500);
+                          }}
+                          className="gmx-btn gmx-btn-sm h-[22px] text-[10px]"
+                        >
+                          {tunnelCopied === "ssh" ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {tunnelCopied === "ssh" ? "已复制" : "复制"}
+                        </button>
+                      </div>
+                      <pre
+                        className="font-mono text-[10.5px] p-2 rounded overflow-x-auto whitespace-pre-wrap break-all"
+                        style={{ backgroundColor: "var(--bg-code)" }}
+                      >
+                        {tunnelPlan.tunnel_cli_preview}
+                      </pre>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}

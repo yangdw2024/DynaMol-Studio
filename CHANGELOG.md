@@ -3,6 +3,14 @@
 All notable changes to **DynaMol-Studio** (formerly `GROMACS-Studio`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.4.4] - 2026-12-27
+
+### Added
+- **Multi-Job Concurrency Ledger (`crates/gmx-core/src/jobs.rs`)**: Upgraded the job manager from single-active-session lock to up to `MAX_CONCURRENT_JOBS = 4` simultaneous jobs across distinct `(target, work_dir)` workspaces (enabling dual-GPU `-pinoffset` and multi-node HPC concurrency) while preserving strict same-workdir mutual exclusion; added `engine` (`gromacs` / `dynamol`) inference and `scheduler_job_id` metadata to `JobSnapshot`.
+- **Zero-Download Remote HPC Daemon SSH Tunnel Cockpit (`crates/gmx-core/src/targets.rs`, `src/components/ServerChannelModal.tsx`)**: Added fail-closed `build_ssh_daemon_tunnel_cmd` (`ssh -N -L 127.0.0.1:<local>:127.0.0.1:<remote>` with `BatchMode=yes`, `ExitOnForwardFailure=yes`, `StrictHostKeyChecking=yes`, privileged port `< 1024` rejection) and UI copy-paste generator for zero-download remote `.xtc`/`.dmtj`/`.edr` streaming.
+- **HITL AI Unified Diff Patcher (`crates/gmx-core/src/ai_bridge.rs`, `src/tabs/McpStudioTab.tsx`)**: Added read-only `build_mdp_hitl_diff_proposal` computing authentic Unified Diff hunks via `autotuner::lint_and_tune_mdp` without touching disk, paired with explicit human approval UI ("批准并写入（自动 `.bak` 备份）" vs. "忽略").
+- **Dual-Engine Cross-Repo E2E CI Suite (`tests/ci_dual_engine_bundle_e2e.py`, `.github/workflows/ci.yml`)**: Added live daemon E2E coverage for `dynamol.run_bundle.v1`, SHA-256 `molforge.provenance.v1` tamper detection, dual-engine command generation, `telemetry.jsonl` (VRAM + `evap_count`), variable-atom `.dmtj` `GMXF` streaming, `molnova.scene.v1`, SSH tunnel guards, and HITL MDP diff verification.
+
 ## [0.4.3] - 2026-12-27
 
 ### Changed

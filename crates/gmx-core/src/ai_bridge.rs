@@ -2,7 +2,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 use std::net::{IpAddr, ToSocketAddrs};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -571,6 +571,133 @@ pub async fn run_openai_compatible_chat(
     Ok(redact_sensitive_text(reply))
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MdpDiffProposal {
+    pub file_path: String,
+    pub stage_detected: String,
+    pub estimated_speedup_range: String,
+    pub has_changes: bool,
+    pub findings_count: usize,
+    pub unified_diff: String,
+    pub patched_mdp: String,
+    pub summary: String,
+}
+
+fn compute_unified_diff(file_label: &str, original: &str, patched: &str) -> String {
+    let a: Vec<&str> = original.lines().collect();
+    let b: Vec<&str> = patched.lines().collect();
+    if a == b {
+        return String::new();
+    }
+    let clean_label = file_label.replace(['\r', '\n', '\0'], "_");
+    let mut out = String::new();
+    out.push_str(&format!("--- a/{clean_label}\n+++ b/{clean_label}\n"));
+
+    // Bounded LCS for typical MDP files (<= 800 lines); fallback to full hunk for huge inputs.
+    if a.len() <= 800 && b.len() <= 800 {
+        let n = a.len();
+        let m = b.len();
+        let mut dp = vec![vec![0u32; m + 1]; n + 1];
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                dp[i][j] = if a[i] == b[j] {
+                    dp[i + 1][j + 1] + 1
+                } else {
+                    dp[i + 1][j].max(dp[i][j + 1])
+                };
+            }
+        }
+        let mut ops: Vec<(char, &str)> = Vec::with_capacity(n + m);
+        let (mut i, mut j) = (0usize, 0usize);
+        while i < n && j < m {
+            if a[i] == b[j] {
+                ops.push((' ', a[i]));
+                i += 1;
+                j += 1;
+            } else if dp[i + 1][j] >= dp[i][j + 1] {
+                ops.push(('-', a[i]));
+                i += 1;
+            } else {
+                ops.push(('+', b[j]));
+                j += 1;
+            }
+        }
+        while i < n {
+            ops.push(('-', a[i]));
+            i += 1;
+        }
+        while j < m {
+            ops.push(('+', b[j]));
+            j += 1;
+        }
+        out.push_str(&format!("@@ -1,{} +1,{} @@\n", a.len(), b.len()));
+        for (tag, line) in ops {
+            out.push(tag);
+            out.push_str(line);
+            out.push('\n');
+        }
+    } else {
+        out.push_str(&format!("@@ -1,{} +1,{} @@\n", a.len(), b.len()));
+        for line in &a {
+            out.push('-');
+            out.push_str(line);
+            out.push('\n');
+        }
+        for line in &b {
+            out.push('+');
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// Generate a pure read-only Human-in-the-Loop (HITL) Unified Diff patch proposal for a `.mdp` file
+/// using `autotuner::lint_and_tune_mdp`. Never writes to disk; user must explicitly review and apply.
+pub fn build_mdp_hitl_diff_proposal(
+    mdp_path: &str,
+    mdp_text: &str,
+    cpu_logical_threads: usize,
+    has_gpu: bool,
+) -> Result<MdpDiffProposal, CoreError> {
+    validate_cli_arg(mdp_path, "MDP 文件路径")?;
+    if mdp_text.len() > MAX_AI_PROMPT_BYTES * 8 {
+        return Err(CoreError::Validation("MDP 文件内容超出安全解析上限".into()));
+    }
+    let report = crate::autotuner::lint_and_tune_mdp(mdp_text, cpu_logical_threads.max(1), has_gpu);
+    let label = Path::new(mdp_path)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("parameters.mdp");
+    let unified_diff = compute_unified_diff(label, mdp_text, &report.patched_mdp);
+    let has_changes = !unified_diff.is_empty();
+    let findings_count = report.findings.len();
+    let summary = if has_changes {
+        format!(
+            "检测到 {} 阶段 {} 项可优化参数（预估加速 {}），已生成 Unified Diff 补丁预览；需人工点击确认后才会带 .bak 备份写入磁盘。",
+            report.stage_detected.to_ascii_uppercase(),
+            findings_count,
+            report.estimated_speedup_range
+        )
+    } else {
+        format!(
+            "当前 {} 阶段 MDP 参数已符合推荐基线，无需修改。",
+            report.stage_detected.to_ascii_uppercase()
+        )
+    };
+    Ok(MdpDiffProposal {
+        file_path: mdp_path.to_string(),
+        stage_detected: report.stage_detected,
+        estimated_speedup_range: report.estimated_speedup_range,
+        has_changes,
+        findings_count,
+        unified_diff,
+        patched_mdp: report.patched_mdp,
+        summary,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -621,5 +748,24 @@ mod tests {
         assert_eq!(bridges.len(), 3);
         let ids: Vec<_> = bridges.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, vec!["codex", "claude", "gemini"]);
+    }
+
+    #[test]
+    fn hitl_mdp_diff_proposal_emits_unified_diff_without_disk_writes() {
+        let unoptimized =
+            "integrator = md\ndt = 0.002\npcoupl = berendsen\ntau_p = 0.5\nnstcomm = 10\n";
+        let prop = build_mdp_hitl_diff_proposal("npt.mdp", unoptimized, 16, true).unwrap();
+        assert!(prop.has_changes);
+        assert!(prop.findings_count >= 1);
+        assert!(prop.unified_diff.contains("--- a/npt.mdp"));
+        assert!(prop.unified_diff.contains("+++ b/npt.mdp"));
+        assert!(prop.unified_diff.contains("-pcoupl = berendsen"));
+        assert!(prop.unified_diff.contains("C-rescale"));
+        assert!(prop.patched_mdp.contains("C-rescale"));
+
+        let clean_em = "integrator = steep\nnsteps = 5000\nemtol = 1000.0\n";
+        let prop_clean = build_mdp_hitl_diff_proposal("em.mdp", clean_em, 8, false).unwrap();
+        assert!(!prop_clean.has_changes);
+        assert!(prop_clean.unified_diff.is_empty());
     }
 }

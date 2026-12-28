@@ -110,6 +110,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("pullRemoteArtifact", modal)
         self.assertIn("schedulerCancel", modal)
         self.assertIn("StrictHostKeyChecking=yes", modal)
+        self.assertIn("buildSshDaemonTunnel", modal)
 
         mcp_tab = (REPO_ROOT / "src" / "tabs" / "McpStudioTab.tsx").read_text(encoding="utf-8")
         self.assertIn("list_gromacs_jobs", mcp_tab)
@@ -117,6 +118,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("prompt_handoff", mcp_tab)
         self.assertIn("cli_bridge", mcp_tab)
         self.assertIn("mcp_tools", mcp_tab)
+        self.assertIn("buildMdpDiffProposal", mcp_tab)
         self.assertNotIn("dangerouslySetInnerHTML", mcp_tab)
         import re
         tool_cards = re.findall(r'\{\s*name:\s*"([^"]+)",\s*desc:', mcp_tab)
@@ -194,6 +196,7 @@ class FrontendContractTests(unittest.TestCase):
         self.assertIn("is_safe_job_id", jobs_rs)
         self.assertIn("GetProcessTimes", jobs_rs)
         self.assertIn("prune_completed_disk_jobs", jobs_rs)
+        self.assertIn("MAX_CONCURRENT_JOBS", jobs_rs)
 
         daemon_rs = (
             REPO_ROOT / "crates" / "gmx-mcp" / "src" / "bin" / "gmx-studio-daemon.rs"
@@ -266,6 +269,7 @@ class FrontendContractTests(unittest.TestCase):
     def test_mcp_smoke_script_compiles(self):
         py_compile.compile(str(REPO_ROOT / "tests" / "mcp_job_smoke.py"), doraise=True)
         py_compile.compile(str(REPO_ROOT / "tests" / "ci_real_gmx_and_daemon_e2e.py"), doraise=True)
+        py_compile.compile(str(REPO_ROOT / "tests" / "ci_dual_engine_bundle_e2e.py"), doraise=True)
 
     def test_dynamol_studio_brand_and_joss_alignment(self):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")

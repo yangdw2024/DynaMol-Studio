@@ -9,8 +9,8 @@ use tokio::process::Command;
 
 use crate::{
     ai_bridge::{
-        build_diagnostic_prompt, detect_ai_cli_bridges, run_ai_cli_bridge,
-        run_openai_compatible_chat, validate_openai_endpoint_url,
+        build_diagnostic_prompt, build_mdp_hitl_diff_proposal, detect_ai_cli_bridges,
+        run_ai_cli_bridge, run_openai_compatible_chat, validate_openai_endpoint_url,
     },
     autotuner::{
         build_20ps_benchmark_plan, build_smart_resume_command,
@@ -41,7 +41,8 @@ use crate::{
         backup_before_overwrite, build_remote_cluster_probe_cmd, build_remote_list_dir_cmd,
         build_remote_tail_cmd, build_scheduler_cancel_cmd, build_scheduler_status_cmd,
         build_scheduler_submit_cmd, build_scp_pull_command, build_slurm_sbatch_script,
-        build_ssh_command, ExecutionTarget, SlurmJobConfig, SshProfile,
+        build_ssh_command, build_ssh_daemon_tunnel_cmd, ExecutionTarget, SlurmJobConfig,
+        SshProfile,
     },
     telemetry::{
         build_resume_mdrun_command, parse_md_telemetry_chunk, read_md_telemetry_incremental,
@@ -910,6 +911,35 @@ pub async fn dispatch_studio_rpc(
         )
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
+        "build_ssh_daemon_tunnel_cmd" => build_ssh_daemon_tunnel_cmd(
+            str_arg("host", "host"),
+            u64_arg("port", "port", 22) as u16,
+            str_arg("username", "username"),
+            opt_str("identityFile", "identity_file"),
+            u64_arg("localPort", "local_port", 18765) as u16,
+            u64_arg("remotePort", "remote_port", 18765) as u16,
+        )
+        .map_err(|e| e.to_string())
+        .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
+        "build_mdp_diff_proposal_cmd" => {
+            let raw_mdp = if let Some(txt) = opt_str("mdpText", "mdp_text") {
+                txt.to_string()
+            } else {
+                let path = Path::new(str_arg("mdpPath", "mdp_path"));
+                read_text_file_bounded(path, MAX_TEXT_READ_BYTES).map_err(|e| e.to_string())?
+            };
+            let has_gpu = get_val(args, "hasGpu", "has_gpu")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true);
+            build_mdp_hitl_diff_proposal(
+                str_arg("mdpPath", "mdp_path"),
+                &raw_mdp,
+                u64_arg("cpuLogicalThreads", "cpu_logical_threads", 8) as usize,
+                has_gpu,
+            )
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
+        }
         other => Err(format!("Unsupported studio RPC command: {other}")),
     }
 }
@@ -979,6 +1009,39 @@ mod tests {
         .unwrap();
         assert_eq!(dmtj_sess["format"].as_str(), Some("dmtj"));
         assert_eq!(dmtj_sess["has_variable_atoms"].as_bool(), Some(true));
+
+        let tunnel = dispatch_studio_rpc(
+            &state,
+            "build_ssh_daemon_tunnel_cmd",
+            &json!({
+                "host": "hpc.example.org",
+                "port": 22,
+                "username": "alice",
+                "localPort": 18765,
+                "remotePort": 18765
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(tunnel["local_url"].as_str(), Some("http://127.0.0.1:18765"));
+
+        let diff_prop = dispatch_studio_rpc(
+            &state,
+            "build_mdp_diff_proposal_cmd",
+            &json!({
+                "mdpPath": "npt.mdp",
+                "mdpText": "integrator = md\npcoupl = berendsen\ntau_p = 0.5\n",
+                "cpuLogicalThreads": 8,
+                "hasGpu": true
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(diff_prop["has_changes"].as_bool(), Some(true));
+        assert!(diff_prop["unified_diff"]
+            .as_str()
+            .unwrap()
+            .contains("C-rescale"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
