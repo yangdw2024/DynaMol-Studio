@@ -1,7 +1,18 @@
 # Changelog
 
-All notable changes to **GROMACS Studio** are documented in this file.
+All notable changes to **DynaMol-Studio** (formerly `GROMACS-Studio`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
+
+## [0.4.2] - 2026-12-27
+
+### Added
+- **Dual Workspace Profile (`src/hooks/useWorkspaceProfile.ts` + `src/App.tsx`)**: Added 1-click `Standard MD` / `OPV Ecosystem` workspace profile switch so general GROMACS users land cleanly on the standard MD workflow while OPV/DynaMol users keep 1-click access to dual-engine ecosystem panels.
+- **Expanded Verification Matrices (`crates/gmx-core/tests/hardening_matrix.rs`, `crates/gmx-mcp/tests/mcp_contract_matrix.rs`, `src/utils/__tests__/coreUtils.test.ts`, Vitest)**: Added 34 Rust hardening integration tests, 6 MCP 22-tool contract tests, and 18 Vitest frontend utility unit tests gated in CI.
+- **JOSS Paper Draft & DynaMol-Studio CLI Aliases (`paper/paper.md`, `paper/paper.bib`, `package.json`, `bin/launcher.js`)**: Added `dynamol-studio`, `dynamol-mcp`, and `dynamol-daemon` primary CLI aliases alongside 100% compatible legacy `gmx-*` shims; added `DYNAMOL_MCP_BIN`/`DYNAMOL_DAEMON_BIN` overrides and dual archive stem resolution (`dynamol-studio-mcp-*` with legacy fallback).
+
+### Fixed
+- **Release Pipeline Brand & Runner Alignment (`.github/workflows/release.yml`, `src-tauri/tauri.conf.json`)**: Aligned GitHub Release titles (`DynaMol-Studio vX.Y.Z`), standalone archive names (`dynamol-studio-mcp-*`), and macOS runners (`macos-15`) with `ci.yml` (`RT-10`).
+- **Windows E2E Temp ACL Handling (`tests/ci_real_gmx_and_daemon_e2e.py`, `RT-11`)**: Routed Windows E2E temporary staging under repo-local `.tmp_e2e/` with automatic cleanup.
 
 ## [0.4.1] - 2026-12-26
 

@@ -1,7 +1,7 @@
 [package]
 name = "gromacs-studio"
-version = "0.4.1"
-description = "Next-generation GROMACS Studio desktop workbench"
+version = "0.4.2"
+description = "Next-generation DynaMol-Studio dual-engine molecular dynamics desktop workbench"
 authors = ["yangdw2024"]
 edition = "2021"
 license.workspace = true

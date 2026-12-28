@@ -112,7 +112,14 @@ def main() -> None:
     port = find_free_port()
     token = "ci-gmx-studio-secret-token"
 
-    with tempfile.TemporaryDirectory(prefix="gmx_studio_e2e_") as tmp_root:
+    tmp_parent: str | None = None
+    if os.name == "nt":
+        # Avoid Windows %TEMP% inherited ACL restrictions that can block gmx.exe writing mdout.mdp
+        nt_tmp = Path(__file__).resolve().parents[1] / ".tmp_e2e"
+        nt_tmp.mkdir(parents=True, exist_ok=True)
+        tmp_parent = str(nt_tmp)
+
+    with tempfile.TemporaryDirectory(prefix="gmx_studio_e2e_", dir=tmp_parent) as tmp_root:
         env = dict(os.environ, GMX_STUDIO_STATE_DIR=str(Path(tmp_root) / "state"))
         proc = subprocess.Popen(
             [

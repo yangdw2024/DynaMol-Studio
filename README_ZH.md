@@ -1,4 +1,4 @@
-# GROMACS Studio
+# DynaMol-Studio
 
 [![CI](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/DynaMol-Studio)](https://github.com/yangdw2024/DynaMol-Studio/releases)
@@ -7,7 +7,7 @@
 
 [English](README.md) | [中文说明](README_ZH.md) | [完整使用说明书](docs/USER_MANUAL.md) | [验证与科学边界](docs/VALIDATION.md)
 
-**GROMACS Studio** 是下一代 `GROMACS + DynaMol` 双引擎分子动力学科研工作台、GPU 硬件自动调优中心、100% 桌面同构无头服务器守护进程（`gmx-studio-daemon`）、独立事务级溶剂蒸发工具（`gmx-studio-sa-delete`）与官方 22 工具 Rust MCP 服务器（`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`），全面打通 8 仓库有机光电（OPV/OSC）计算生态契约（`dynamol.run_bundle.v1`、`opv.qc_couplings.v1`、`telemetry.jsonl`、`ecofig.style.v1` 与 `molnova.scene.v1`）。
+**DynaMol-Studio** 是下一代 `GROMACS + DynaMol` 双引擎分子动力学科研工作台、GPU 硬件自动调优中心、100% 桌面同构无头服务器守护进程（`gmx-studio-daemon`）、独立事务级溶剂蒸发工具（`gmx-studio-sa-delete`）与官方 22 工具 Rust MCP 服务器（`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`），同时支持标准通用 GROMACS 工作流与 8 仓库有机光电（OPV/OSC）计算生态契约（`dynamol.run_bundle.v1`、`opv.qc_couplings.v1`、`telemetry.jsonl`、`ecofig.style.v1` 与 `molnova.scene.v1`）。
 
 > **科学诚实声明**：进程退出码 `0` 仅表示外部命令运行结束，不代表力场、系综或平衡判据已通过科学验证；请务必核查 `.gro`、`md.log` 与收敛指标。
 

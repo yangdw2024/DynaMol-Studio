@@ -72,6 +72,7 @@ import { TerminalJobsPanel } from "./panels/TerminalJobsPanel";
 import { GmxOmniCommandPanel } from "./panels/GmxOmniCommandPanel";
 import { DualEngineEcosystemPanel } from "./panels/DualEngineEcosystemPanel";
 import { HardwareTunerPanel } from "./panels/HardwareTunerPanel";
+import { useWorkspaceProfile, type WorkspaceProfile } from "./hooks/useWorkspaceProfile";
 import { WorkspaceFolderModal } from "./components/WorkspaceFolderModal";
 import {
   DEFAULT_FONT_SIZE,
@@ -480,7 +481,7 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
   },
 };
 
-function applyPresetLayout(api: DockviewApi, preset: PresetId) {
+function applyPresetLayout(api: DockviewApi, preset: PresetId, profile: WorkspaceProfile = "standard") {
   api.clear();
 
   const add = (id: PanelId, pos?: any) =>
@@ -492,9 +493,14 @@ function applyPresetLayout(api: DockviewApi, preset: PresetId) {
     });
 
   if (preset === "simulation") {
-    const main = add("ecosystem");
+    const main = add(profile === "opv_ecosystem" ? "ecosystem" : "md");
+    if (profile === "opv_ecosystem") {
+      add("md" as PanelId, { referencePanel: main });
+    } else {
+      add("ecosystem", { referencePanel: main });
+    }
     add("tuner", { referencePanel: main });
-    add("md", { referencePanel: main });
+    // md / ecosystem mounted above via WorkspaceProfile
     add("omni", { referencePanel: main });
     add("structure", { referencePanel: main });
     add("trajectory", { referencePanel: main });
@@ -547,6 +553,7 @@ export const App: React.FC = () => {
   const setTheme = (next: ThemeMode) =>
     setAppearance((prev) => ({ ...prev, theme: next }));
   const [activePreset, setActivePreset] = useState<PresetId>("simulation");
+  const { profile: workspaceProfile, isOpvEcosystem, toggleProfile } = useWorkspaceProfile();
   const [noticeExpanded, setNoticeExpanded] = useState(false);
   const [workDir, setWorkDir] = useState("./demo_run/full_e2e_test");
   const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
@@ -582,7 +589,7 @@ export const App: React.FC = () => {
       id: "init-1",
       timestamp: new Date().toLocaleTimeString(),
       stream: "system",
-      text: "GROMACS Studio 自由停靠工作台已就绪：支持任意拖拽分屏、双击全屏、独立浮窗与真 WebGL 3D / ECharts 分析。",
+      text: "DynaMol-Studio 自由停靠工作台已就绪：支持任意拖拽分屏、双击全屏、独立浮窗与真 WebGL 3D / ECharts 分析。",
     },
   ]);
 
@@ -866,13 +873,13 @@ export const App: React.FC = () => {
 
   const handleReady = (e: DockviewReadyEvent) => {
     dockApiRef.current = e.api;
-    applyPresetLayout(e.api, "simulation");
+    applyPresetLayout(e.api, "simulation", workspaceProfile);
   };
 
   const switchPreset = (preset: PresetId) => {
     setActivePreset(preset);
     if (dockApiRef.current) {
-      applyPresetLayout(dockApiRef.current, preset);
+      applyPresetLayout(dockApiRef.current, preset, workspaceProfile);
     }
   };
 
@@ -940,10 +947,10 @@ export const App: React.FC = () => {
                   color: "var(--text-inverse)",
                 }}
               >
-                GS
+                DM
               </div>
               <span className="font-semibold text-[13px] tracking-tight hidden sm:inline">
-                GROMACS Studio
+                DynaMol-Studio
               </span>
             </div>
 
@@ -1019,6 +1026,20 @@ export const App: React.FC = () => {
 
           {/* Right: Dual-Engine, GPU Tuner, Omni Commands, Add Panel Menu, Pop-out 3D, Channel, Theme */}
           <div className="flex items-center gap-1.5 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() => {
+                toggleProfile();
+                if (dockApiRef.current && activePreset === "simulation") {
+                  const nextProfile: WorkspaceProfile = isOpvEcosystem ? "standard" : "opv_ecosystem";
+                  applyPresetLayout(dockApiRef.current, "simulation", nextProfile);
+                }
+              }}
+              title="切换工作区模式：通用 MD（默认 GROMACS/DynaMol 通用工作流）或 OPV 生态联动模式"
+              className="gmx-btn gmx-btn-sm hidden xl:inline-flex"
+            >
+              <span>{isOpvEcosystem ? "模式: OPV 生态" : "模式: 通用 MD"}</span>
+            </button>
             <button
               type="button"
               onClick={() => openOrFocusPanel("ecosystem")}

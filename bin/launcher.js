@@ -41,13 +41,13 @@ function resolveCacheBaseDir() {
     return path.join(localAppData, "DynaMol-Studio", "bin");
   }
   const xdgCache = process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache");
-  return path.join(xdgCache, "gromacs-studio", "bin");
+  return path.join(xdgCache, "dynamol-studio", "bin");
 }
 
 async function downloadFile(url, destPath) {
   const res = await fetch(url, {
     redirect: "follow",
-    headers: { "User-Agent": "gromacs-studio-npx-launcher" },
+    headers: { "User-Agent": "dynamol-studio-npx-launcher" },
   });
   if (!res.ok || !res.body) {
     throw new Error(`HTTP ${res.status} (${res.statusText}) while downloading ${url}`);
@@ -85,15 +85,17 @@ function extractArchive(archivePath, outDir, archiveExt) {
 }
 
 async function ensureBinary(binName) {
-  const envKey =
+  const envKeys =
     binName === "gmx-studio-daemon"
-      ? "GMX_STUDIO_DAEMON_BIN"
+      ? ["DYNAMOL_DAEMON_BIN", "GMX_STUDIO_DAEMON_BIN"]
       : binName === "gmx-studio-sa-delete"
-      ? "GMX_STUDIO_SA_DELETE_BIN"
-      : "GMX_MCP_BIN";
-  const envOverride = process.env[envKey];
-  if (envOverride && fs.existsSync(envOverride)) {
-    return envOverride;
+      ? ["DYNAMOL_SA_DELETE_BIN", "GMX_STUDIO_SA_DELETE_BIN"]
+      : ["DYNAMOL_MCP_BIN", "GMX_MCP_BIN"];
+  for (const key of envKeys) {
+    const envOverride = process.env[key];
+    if (envOverride && fs.existsSync(envOverride)) {
+      return envOverride;
+    }
   }
 
   const { target, ext, archiveExt } = resolvePlatformTarget();
@@ -111,28 +113,45 @@ async function ensureBinary(binName) {
 
   const version = readPackageVersion();
   const tag = `v${version}`;
-  const pkgStem = `gromacs-studio-mcp-${tag}-${target}`;
+  const candidateStems = [
+    `dynamol-studio-mcp-${tag}-${target}`,
+    `gromacs-studio-mcp-${tag}-${target}`,
+  ];
   const versionCacheDir = path.join(resolveCacheBaseDir(), tag, target);
-  const cachedBin = path.join(versionCacheDir, pkgStem, fileName);
-
-  if (fs.existsSync(cachedBin)) {
-    return cachedBin;
+  for (const stem of candidateStems) {
+    const cachedBin = path.join(versionCacheDir, stem, fileName);
+    if (fs.existsSync(cachedBin)) {
+      return cachedBin;
+    }
   }
 
   fs.mkdirSync(versionCacheDir, { recursive: true });
-  const archiveName = `${pkgStem}.${archiveExt}`;
-  const archivePath = path.join(versionCacheDir, archiveName);
-  const releaseUrl = `https://github.com/yangdw2024/DynaMol-Studio/releases/download/${tag}/${archiveName}`;
-
-  // All diagnostic messages MUST go to stderr so MCP JSON-RPC stdout stays clean
-  process.stderr.write(`[gromacs-studio] Downloading ${archiveName} from GitHub Releases (${tag})...\n`);
-  await downloadFile(releaseUrl, archivePath);
-  extractArchive(archivePath, versionCacheDir, archiveExt);
-  try {
-    fs.rmSync(archivePath, { force: true });
-  } catch {
-    // ignore
+  let downloadedStem = null;
+  let lastErr = null;
+  for (const stem of candidateStems) {
+    const archiveName = `${stem}.${archiveExt}`;
+    const archivePath = path.join(versionCacheDir, archiveName);
+    const releaseUrl = `https://github.com/yangdw2024/DynaMol-Studio/releases/download/${tag}/${archiveName}`;
+    // All diagnostic messages MUST go to stderr so MCP JSON-RPC stdout stays clean
+    process.stderr.write(`[dynamol-studio] Downloading ${archiveName} from GitHub Releases (${tag})...\n`);
+    try {
+      await downloadFile(releaseUrl, archivePath);
+      extractArchive(archivePath, versionCacheDir, archiveExt);
+      try {
+        fs.rmSync(archivePath, { force: true });
+      } catch {
+        // ignore
+      }
+      downloadedStem = stem;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  if (!downloadedStem) {
+    throw lastErr || new Error(`Could not download release archive for ${tag}/${target}`);
+  }
+  const cachedBin = path.join(versionCacheDir, downloadedStem, fileName);
 
   if (!fs.existsSync(cachedBin)) {
     throw new Error(`Extracted archive did not contain expected binary: ${cachedBin}`);

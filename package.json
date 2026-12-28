@@ -1,10 +1,13 @@
 {
   "name": "@yangdw2024/gromacs-studio",
-  "version": "0.4.1",
-  "description": "Next-generation GROMACS Studio desktop workbench UI (Tauri 2 + React 19 + Dockview + WebGL/ECharts)",
+  "version": "0.4.2",
+  "description": "Next-generation DynaMol-Studio dual-engine molecular dynamics workbench UI (Tauri 2 + React 19 + Dockview + 3Dmol WebGL/ECharts)",
   "license": "MIT",
   "type": "module",
   "bin": {
+    "dynamol-studio": "bin/gmx-mcp.js",
+    "dynamol-mcp": "bin/gmx-mcp.js",
+    "dynamol-daemon": "bin/gmx-studio-daemon.js",
     "gromacs-studio": "bin/gmx-mcp.js",
     "gmx-mcp": "bin/gmx-mcp.js",
     "gmx-studio-daemon": "bin/gmx-studio-daemon.js",
@@ -30,6 +33,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "vitest run",
     "preview": "vite preview",
     "tauri": "tauri"
   },
@@ -49,9 +53,9 @@
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
-    "@webgpu/types": "^0.1.74",
     "tailwindcss": "^4.1.4",
     "typescript": "~5.8.3",
-    "vite": "^6.3.5"
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
   }
 }

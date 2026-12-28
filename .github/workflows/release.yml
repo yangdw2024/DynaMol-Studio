@@ -88,7 +88,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: GROMACS Studio ${{ steps.meta.outputs.tag }}
+          name: DynaMol-Studio ${{ steps.meta.outputs.tag }}
           draft: false
           prerelease: ${{ steps.meta.outputs.prerelease == 'true' }}
           generate_release_notes: true
@@ -111,11 +111,11 @@ jobs:
             rust_target: x86_64-unknown-linux-gnu
             tauri_args: ""
           - label: macos-aarch64
-            os: macos-latest
+            os: macos-15
             rust_target: aarch64-apple-darwin
             tauri_args: "--target aarch64-apple-darwin"
           - label: macos-x86_64
-            os: macos-latest
+            os: macos-15
             rust_target: x86_64-apple-darwin
             tauri_args: "--target x86_64-apple-darwin"
 
@@ -170,7 +170,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ needs.preflight.outputs.tag }}
-          releaseName: GROMACS Studio ${{ needs.preflight.outputs.tag }}
+          releaseName: DynaMol-Studio ${{ needs.preflight.outputs.tag }}
           releaseDraft: false
           prerelease: ${{ needs.preflight.outputs.prerelease == 'true' }}
           args: ${{ matrix.tauri_args }}
@@ -192,11 +192,11 @@ jobs:
             target: x86_64-unknown-linux-gnu
             ext: ""
             archive: tar.gz
-          - os: macos-latest
+          - os: macos-15
             target: aarch64-apple-darwin
             ext: ""
             archive: tar.gz
-          - os: macos-latest
+          - os: macos-15
             target: x86_64-apple-darwin
             ext: ""
             archive: tar.gz
@@ -244,7 +244,7 @@ jobs:
           TAG: ${{ needs.preflight.outputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
-          PKG_DIR="gromacs-studio-mcp-${TAG}-${TARGET}"
+          PKG_DIR="dynamol-studio-mcp-${TAG}-${TARGET}"
           ARCHIVE="${PKG_DIR}.tar.gz"
           mkdir -p "release_pkg/${PKG_DIR}"
           cp "target/${TARGET}/release/gmx-mcp" "release_pkg/${PKG_DIR}/"
@@ -262,7 +262,7 @@ jobs:
           TAG: ${{ needs.preflight.outputs.tag }}
           TARGET: ${{ matrix.target }}
         run: |
-          $PkgDir = "gromacs-studio-mcp-$env:TAG-$env:TARGET"
+          $PkgDir = "dynamol-studio-mcp-$env:TAG-$env:TARGET"
           $Stage = Join-Path "release_pkg" $PkgDir
           New-Item -ItemType Directory -Force -Path $Stage | Out-Null
           Copy-Item "target/$env:TARGET/release/gmx-mcp.exe" -Destination $Stage

@@ -264,6 +264,24 @@ class FrontendContractTests(unittest.TestCase):
         py_compile.compile(str(REPO_ROOT / "tests" / "mcp_job_smoke.py"), doraise=True)
         py_compile.compile(str(REPO_ROOT / "tests" / "ci_real_gmx_and_daemon_e2e.py"), doraise=True)
 
+    def test_dynamol_studio_brand_and_joss_alignment(self):
+        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("# DynaMol-Studio", readme)
+        index_html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+        self.assertIn("DynaMol-Studio", index_html)
+        tauri_conf = (REPO_ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")
+        self.assertIn('"productName": "DynaMol-Studio"', tauri_conf)
+        paper_md = (REPO_ROOT / "paper" / "paper.md").read_text(encoding="utf-8")
+        self.assertIn("# State of the Field", paper_md)
+        self.assertIn("- WebGL", paper_md)
+        self.assertNotIn("- WebGPU", paper_md)
+        paper_bib = (REPO_ROOT / "paper" / "paper.bib").read_text(encoding="utf-8")
+        self.assertNotIn("DynaMolStudio2026", paper_bib)
+        self.assertIn("Humphrey1996", paper_bib)
+        app_tsx = (REPO_ROOT / "src" / "App.tsx").read_text(encoding="utf-8")
+        self.assertIn("useWorkspaceProfile", app_tsx)
+        self.assertIn("DynaMol-Studio", app_tsx)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -59,8 +59,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Typecheck and build Vite frontend bundle
-        run: npm run build
+      - name: Typecheck, test, and build Vite frontend bundle
+        run: |
+          npm test
+          npm run build
 
       - name: Setup Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable

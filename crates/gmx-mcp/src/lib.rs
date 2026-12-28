@@ -338,6 +338,10 @@ impl GmxMcpServer {
         }
     }
 
+    pub fn list_tools_metadata() -> Vec<rmcp::model::Tool> {
+        Self::tool_box().list()
+    }
+
     pub fn from_environment() -> anyhow::Result<Self> {
         let job_profile: Option<JobProfile> = match std::env::var_os("GMX_STUDIO_JOB_PROFILE") {
             Some(path) => Some(serde_json::from_slice(&std::fs::read(path)?)?),
@@ -1329,7 +1333,7 @@ mod tests {
         let info = server.get_info();
         assert!(info.capabilities.tools.is_some());
         assert_eq!(info.server_info.name, "gmx-mcp");
-        assert_eq!(info.server_info.version, "0.4.1");
+        assert_eq!(info.server_info.version, env!("CARGO_PKG_VERSION"));
         let tools = GmxMcpServer::tool_box().list();
         assert_eq!(tools.len(), 22);
     }

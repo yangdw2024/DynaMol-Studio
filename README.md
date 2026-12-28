@@ -1,4 +1,4 @@
-# GROMACS Studio
+# DynaMol-Studio
 
 [![CI](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/DynaMol-Studio)](https://github.com/yangdw2024/DynaMol-Studio/releases)
@@ -7,7 +7,7 @@
 
 [English](README.md) | [中文说明](README_ZH.md) | [Full User Manual (中文说明书)](docs/USER_MANUAL.md) | [Validation & Boundaries](docs/VALIDATION.md)
 
-**GROMACS Studio** is a next-generation dual-engine (`GROMACS + DynaMol`) molecular dynamics workbench, hardware-aware GPU AutoTuner, full-parity headless web daemon (`gmx-studio-daemon`), standalone transactional solvent evaporation CLI (`gmx-studio-sa-delete`), and official 22-tool Rust MCP server (`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`), engineered for the 8-repository OPV/OSC computational ecosystem (`dynamol.run_bundle.v1`, `opv.qc_couplings.v1`, `telemetry.jsonl`, `ecofig.style.v1`, and `molnova.scene.v1`).
+**DynaMol-Studio** is a next-generation dual-engine (`GROMACS + DynaMol`) molecular dynamics workbench, hardware-aware GPU AutoTuner, full-parity headless web daemon (`gmx-studio-daemon`), standalone transactional solvent evaporation CLI (`gmx-studio-sa-delete`), and official 22-tool Rust MCP server (`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`), supporting both standard GROMACS workflows and the 8-repository OPV/OSC computational ecosystem (`dynamol.run_bundle.v1`, `opv.qc_couplings.v1`, `telemetry.jsonl`, `ecofig.style.v1`, and `molnova.scene.v1`).
 
 > **Scientific honesty**: Exit code `0` confirms process completion—never force-field, ensemble, or convergence correctness. Always inspect `.gro`, `md.log`, and equilibrium criteria.
 
@@ -69,7 +69,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 See [docs/VALIDATION.md](docs/VALIDATION.md) for full red-team QA evidence and honest disclosures:
 - Cancelling WSL2/SSH jobs terminates the local wrapper process; detached SLURM/nohup descendants require cluster-side `scancel`.
 - Non-Windows non-BOM GBK logs fall back to lossy UTF-8 (Windows uses native `kernel32!MultiByteToWideChar(936)`).
-- Streaming 3D playback natively decodes compressed `.xtc` trajectories via pure-Rust sparse XDR indexing; uncompressed `.trr` velocity/force trajectories should be converted to `.xtc` via the Trajectory PBC panel before timeline streaming.
+- Streaming 3D playback natively decodes compressed `.xtc` trajectories via pure-Rust sparse XDR indexing; uncompressed `.trr` velocity/force trajectories should be converted to `.xtc` via the Trajectory PBC panel before timeline streaming. The built-in 3D viewport uses `3Dmol.js` (WebGL) for fast interactive inspection (recommended up to ~100k atoms); for million-atom or publication ray-traced scenes, export directly via `molnova.scene.v1` to `MolNova` or VMD.
 - Cross-platform GitHub Actions CI & Release workflows verify and package Windows (`.msi`/`.exe`), Ubuntu Linux (`.deb`/`.AppImage`), and macOS (`aarch64` & `x86_64` `.dmg`) desktop installers plus standalone `gmx-mcp`, `gmx-studio-daemon`, and `gmx-studio-sa-delete` binaries.
 
 ## Documentation & Governance

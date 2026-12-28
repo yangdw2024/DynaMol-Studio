@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-title: "GROMACS Studio"
-message: "If you use GROMACS Studio in your research, please cite this software."
+title: "DynaMol-Studio"
+message: "If you use DynaMol-Studio in your research, please cite this software."
 type: software
 authors:
   - alias: yangdw2024
@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/yangdw2024/DynaMol-Studio"
 url: "https://github.com/yangdw2024/DynaMol-Studio"
 license: MIT
-version: "0.4.1"
-date-released: "2026-12-26"
+version: "0.4.2"
+date-released: "2026-12-27"
 keywords:
   - gromacs
   - molecular-dynamics

@@ -35,6 +35,7 @@ __pycache__/
 
 # Simulation test run outputs
 demo_run/
+.tmp_e2e/
 gromacs/
 *.tpr
 *.xtc

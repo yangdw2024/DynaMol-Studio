@@ -15,7 +15,8 @@ Append-only engineering, security, and CI regression ledger for **DynaMol-Studio
 | `RT-07` | `src-tauri/tauri.conf.json` | CSP lacked `worker-src 'self' blob:` and `https://ipc.localhost`. | Updated CSP and locked assertions in `tests/test_frontend_themes_and_palettes.py`. |
 | `RT-08` | `.gitattributes`, `.gitignore` | Scientific binary extensions (`*.xtc`, `*.trr`, `*.tpr`, `*.edr`, `*.dmtj`, `*.cpt`) risked CRLF corruption or accidental commits. | Marked binary in `.gitattributes`; added `*.dmtj` and `*.cpt` to `.gitignore`. |
 | `RT-09` | `src/tabs/StructureTab.tsx` | Ad-hoc string path concatenation failed on Windows drive letters, UNC paths, and trailing slashes. | Replaced with `joinWorkspacePath(base, target)`. |
-| `RT-10` | `.github/workflows/ci.yml` | `macos-latest` jobs could stall indefinitely without explicit timeout or pinned macOS image. | Pinned `macos-14` and added `timeout-minutes: 25` to both CI jobs. |
+| `RT-10` | `.github/workflows/ci.yml` | `macos-latest` jobs could stall indefinitely without explicit timeout or pinned macOS image. | Pinned `macos-15` and added `timeout-minutes: 25` to both CI jobs. |
+| `RT-11` | `tests/ci_real_gmx_and_daemon_e2e.py` | Windows `%TEMP%` inherited ACLs could block `gmx.exe` writing `mdout.mdp` during local E2E runs. | Routed Windows E2E temp dirs to repo-local `.tmp_e2e/` (gitignored) with automatic cleanup. |
 
 ## Open / Environment-Specific Observations
 
