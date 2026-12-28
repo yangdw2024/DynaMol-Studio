@@ -100,7 +100,11 @@ def main() -> None:
     token = "ci-dual-engine-bundle-token"
 
     with tempfile.TemporaryDirectory(prefix="dynamol_dual_e2e_") as tmp_root:
-        env = dict(os.environ, GMX_STUDIO_STATE_DIR=str(Path(tmp_root) / "state"))
+        env = dict(
+            os.environ,
+            GMX_STUDIO_STATE_DIR=str(Path(tmp_root) / "state"),
+            GMX_STUDIO_TOKEN=token,
+        )
         proc = subprocess.Popen(
             [
                 str(daemon_bin),
@@ -110,8 +114,8 @@ def main() -> None:
                 str(port),
                 "--dist",
                 str(dist_dir),
-                "--token",
-                token,
+                "--workspace-root",
+                tmp_root,
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -390,7 +394,121 @@ def main() -> None:
             assert diff["has_changes"] is True and "C-rescale" in diff["unified_diff"], diff
             assert mdp_path.read_text(encoding="utf-8") == mdp_original, "HITL diff must not mutate file!"
 
-            print("OK: Dual-Engine RunBundle + Provenance + Telemetry JSONL + .dmtj + SSH Tunnel + HITL Diff E2E passed.")
+            # 10. P0 Red-Team Regression Guards over live headless daemon:
+            # 10a. Sandbox blocks reading files outside --workspace-root
+            err_outside_read = rpc_expect_err(
+                port,
+                token,
+                "read_file_cmd",
+                {"path": str(REPO_ROOT / "Cargo.toml")},
+            )
+            assert "安全拦截" in err_outside_read or "越出沙盒" in err_outside_read, err_outside_read
+
+            # 10b. allow_shell_scripts=false blocks writing .bat/.sh/.ps1 even inside workspace
+            err_script_write = rpc_expect_err(
+                port,
+                token,
+                "write_file_cmd",
+                {"path": str(demo_dir / "evil.bat"), "content": "echo hacked"},
+            )
+            assert "安全拦截" in err_script_write, err_script_write
+
+            # 10c. Wsl2 / LinuxSsh submit_job enforces executable allowlist & safe GMXRC env_script
+            err_wsl_shell = rpc_expect_err(
+                port,
+                token,
+                "submit_job",
+                {
+                    "target": {"kind": "wsl2", "distro": "Ubuntu", "gromacs_root": "/usr/local/gromacs", "env_script": None},
+                    "workDir": str(demo_dir),
+                    "specs": [{"program": "bash", "args": ["-c", "id"], "description": "shell escape", "stdin": None}],
+                },
+            )
+            assert "白名单" in err_wsl_shell or "安全拦截" in err_wsl_shell or "allow_shell_scripts" in err_wsl_shell, err_wsl_shell
+
+            err_ssh_env = rpc_expect_err(
+                port,
+                token,
+                "submit_job",
+                {
+                    "target": {
+                        "kind": "linux_ssh",
+                        "id": "node-1",
+                        "label": "Test HPC",
+                        "host": "hpc.example.org",
+                        "port": 22,
+                        "username": "alice",
+                        "identity_file": None,
+                        "remote_env_script": "/tmp/evil.sh",
+                        "remote_gmx_path": "gmx",
+                        "remote_workdir": "/tmp",
+                        "scheduler": "direct",
+                    },
+                    "workDir": "/tmp",
+                    "specs": [{"program": "gmx", "args": ["--version"], "description": "ver", "stdin": None}],
+                },
+            )
+            assert "GMXRC" in err_ssh_env or "安全拦截" in err_ssh_env, err_ssh_env
+
+            # 10d. Checked port overflow (>65535) must fail closed instead of wrapping modulo 65536
+            err_port_ovf = rpc_expect_err(
+                port,
+                token,
+                "build_ssh_daemon_tunnel_cmd",
+                {
+                    "host": "hpc.example.org",
+                    "port": 65558,
+                    "username": "researcher",
+                    "localPort": 18765,
+                    "remotePort": 18765,
+                },
+            )
+            assert "65535" in err_port_ovf, err_port_ovf
+
+            # 10e. Verify default loopback daemon WITHOUT GMX_STUDIO_TOKEN generates ephemeral token and returns 401 unauthenticated
+            port2 = find_free_port()
+            env_no_tok = {k: v for k, v in os.environ.items() if k != "GMX_STUDIO_TOKEN"}
+            env_no_tok["GMX_STUDIO_STATE_DIR"] = str(Path(tmp_root) / "state2")
+            proc2 = subprocess.Popen(
+                [
+                    str(daemon_bin),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port2),
+                    "--dist",
+                    str(dist_dir),
+                    "--workspace-root",
+                    tmp_root,
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env=env_no_tok,
+            )
+            try:
+                for _ in range(40):
+                    try:
+                        st2, _ = http_req(port2, "GET", "/api/health")
+                        if st2 == 200:
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                st_unauth, _ = http_req(
+                    port2,
+                    "POST",
+                    "/api/invoke",
+                    body=b'{"cmd":"probe_environment_cmd","args":{}}',
+                    headers={"Content-Type": "application/json"},
+                )
+                assert st_unauth == 401, f"Loopback daemon without --token MUST require ephemeral Bearer token (got {st_unauth})"
+            finally:
+                proc2.terminate()
+                try:
+                    proc2.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc2.kill()
+
+            print("OK: Dual-Engine RunBundle + Provenance + Telemetry JSONL + .dmtj + SSH Tunnel + HITL Diff + P0 Security E2E passed.")
         finally:
             proc.terminate()
             try:

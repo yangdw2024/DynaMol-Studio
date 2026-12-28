@@ -14,6 +14,105 @@ pub const ALLOWED_LOCAL_WRITE_EXTENSIONS: &[&str] = &[
     ".ps1", ".bat", ".md", ".txt", ".csv", ".dmtj", ".cub", ".in", ".inp", ".dat", ".ndx",
 ];
 
+pub const SCRIPT_WRITE_EXTENSIONS: &[&str] = &[".sh", ".ps1", ".bat"];
+
+fn is_sensitive_secret_filename(name_lower: &str) -> bool {
+    name_lower == ".env"
+        || name_lower.starts_with(".env.")
+        || name_lower == "id_rsa"
+        || name_lower == "id_ed25519"
+        || name_lower == "id_ecdsa"
+        || name_lower == "id_dsa"
+        || name_lower == "authorized_keys"
+        || name_lower.ends_with(".pem")
+        || name_lower.ends_with(".key")
+        || name_lower.ends_with(".ppk")
+}
+
+/// Fail-closed workspace root containment check (anti-traversal & anti-symlink escape).
+/// When `workspace_root` is `Some(root)` (enforced in Headless Daemon mode), all reads/writes
+/// must resolve strictly inside `canonicalize(root)`.
+pub fn resolve_sandboxed_path(
+    workspace_root: Option<&Path>,
+    raw_path: &Path,
+    is_write: bool,
+) -> Result<PathBuf, String> {
+    validate_fs_path(raw_path).map_err(|e| e.to_string())?;
+    if raw_path
+        .components()
+        .any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err("安全拦截：路径不允许包含 '..' 路径穿越段".into());
+    }
+    let Some(root) = workspace_root else {
+        return Ok(raw_path.to_path_buf());
+    };
+    let canon_root = std::fs::canonicalize(root).map_err(|e| {
+        format!(
+            "安全拦截：无法规范化沙盒工作区根目录 ({}): {e}",
+            root.display()
+        )
+    })?;
+    if !canon_root.is_dir() {
+        return Err("安全拦截：沙盒工作区根目录必须为已存在的目录".into());
+    }
+    let candidate = if raw_path.is_absolute() {
+        raw_path.to_path_buf()
+    } else {
+        canon_root.join(raw_path)
+    };
+
+    if !is_write {
+        let canon = std::fs::canonicalize(&candidate).map_err(|e| {
+            format!(
+                "安全拦截：目标路径不存在或无法解析 ({}): {e}",
+                raw_path.display()
+            )
+        })?;
+        if !canon.starts_with(&canon_root) {
+            return Err(
+                "安全拦截：目标路径越出沙盒工作区根目录（禁止越界读取或符号链接逃逸）".into(),
+            );
+        }
+        let fname = canon
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if is_sensitive_secret_filename(&fname) {
+            return Err(format!(
+                "安全拦截：沙盒模式禁止读取敏感凭据/密钥文件 ({fname})"
+            ));
+        }
+        return Ok(canon);
+    }
+
+    // Write path check: if target already exists (or is a symlink), canonicalize it;
+    // otherwise verify its nearest existing ancestor resolves inside `canon_root`.
+    if std::fs::symlink_metadata(&candidate).is_ok() {
+        let canon = std::fs::canonicalize(&candidate)
+            .map_err(|e| format!("安全拦截：目标写入路径包含悬空符号链接或无效路径: {e}"))?;
+        if !canon.starts_with(&canon_root) {
+            return Err("安全拦截：目标写入路径越出沙盒工作区根目录（拒绝符号链接逃逸）".into());
+        }
+        return Ok(canon);
+    }
+
+    let mut cur = candidate.parent();
+    while let Some(anc) = cur {
+        if anc.exists() {
+            let canon_anc = std::fs::canonicalize(anc)
+                .map_err(|e| format!("安全拦截：无法校验父目录 ({}): {e}", anc.display()))?;
+            if !canon_anc.starts_with(&canon_root) {
+                return Err("安全拦截：目标写入父目录越出沙盒工作区根目录".into());
+            }
+            return Ok(candidate);
+        }
+        cur = anc.parent();
+    }
+    Err("安全拦截：目标写入路径不位于沙盒工作区根目录内".into())
+}
+
 pub fn app_state_base_dir() -> Option<PathBuf> {
     if let Ok(override_dir) = std::env::var("GMX_STUDIO_STATE_DIR") {
         let trimmed = override_dir.trim();
@@ -43,6 +142,13 @@ pub fn app_state_base_dir() -> Option<PathBuf> {
 }
 
 pub fn validate_safe_write_path(path: &Path) -> Result<(), String> {
+    validate_safe_write_path_with_policy(path, true)
+}
+
+pub fn validate_safe_write_path_with_policy(
+    path: &Path,
+    allow_shell_scripts: bool,
+) -> Result<(), String> {
     validate_fs_path(path).map_err(|e| e.to_string())?;
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("安全拦截：写入路径不允许包含 '..' 路径穿越段".into());
@@ -62,6 +168,15 @@ pub fn validate_safe_write_path(path: &Path) -> Result<(), String> {
             ALLOWED_LOCAL_WRITE_EXTENSIONS.join(", ")
         ));
     }
+    if !allow_shell_scripts
+        && SCRIPT_WRITE_EXTENSIONS
+            .iter()
+            .any(|ext| name.ends_with(ext))
+    {
+        return Err(format!(
+            "安全拦截：当前策略禁用脚本执行 (allow_shell_scripts=false)，禁止写入可执行脚本文件 ({name})"
+        ));
+    }
     Ok(())
 }
 
@@ -69,14 +184,34 @@ pub fn write_workspace_file_with_backup(
     path: &Path,
     content: &str,
 ) -> Result<Option<String>, String> {
-    validate_safe_write_path(path)?;
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+    write_workspace_file_with_backup_policy(path, content, None, true)
+}
+
+pub fn write_workspace_file_with_backup_policy(
+    path: &Path,
+    content: &str,
+    workspace_root: Option<&Path>,
+    allow_shell_scripts: bool,
+) -> Result<Option<String>, String> {
+    let safe_path = resolve_sandboxed_path(workspace_root, path, true)?;
+    validate_safe_write_path_with_policy(&safe_path, allow_shell_scripts)?;
+    if let Some(parent) = safe_path.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(parent).map_err(|e| format!("创建父目录失败: {e}"))?;
+        // Re-verify canonicalized parent stays inside sandbox after dir creation
+        if let Some(root) = workspace_root {
+            let canon_root = std::fs::canonicalize(root)
+                .map_err(|e| format!("安全拦截：无法校验沙盒根目录: {e}"))?;
+            let canon_parent = std::fs::canonicalize(parent)
+                .map_err(|e| format!("安全拦截：无法校验写入父目录: {e}"))?;
+            if !canon_parent.starts_with(&canon_root) {
+                return Err("安全拦截：写入父目录越出沙盒根目录".into());
+            }
+        }
     }
-    let bak = backup_before_overwrite(path)
+    let bak = backup_before_overwrite(&safe_path)
         .map_err(|e| format!("覆盖前创建 .bak 备份失败（已中止写入）: {e}"))?
         .map(|b| b.display().to_string());
-    fs::write(path, content.as_bytes()).map_err(|e| format!("写入文件失败: {e}"))?;
+    fs::write(&safe_path, content.as_bytes()).map_err(|e| format!("写入文件失败: {e}"))?;
     Ok(bak)
 }
 
@@ -536,5 +671,54 @@ mod tests {
             .unwrap()
             .contains("\n[ atomtypes ]"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sandbox_blocks_out_of_root_access_secrets_and_script_writes_when_disabled() {
+        let base = std::env::temp_dir().join(format!("gmx_sandbox_test_{}", std::process::id()));
+        let root = base.join("ws");
+        let outside = base.join("outside.mdp");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&root).unwrap();
+        fs::write(&outside, "integrator = steep\n").unwrap();
+        fs::write(root.join("ok.mdp"), "integrator = steep\n").unwrap();
+        fs::write(root.join(".env"), "SECRET=1\n").unwrap();
+
+        // Reading inside root succeeds; outside root and `.env` fail closed
+        assert!(resolve_sandboxed_path(Some(&root), &root.join("ok.mdp"), false).is_ok());
+        assert!(resolve_sandboxed_path(Some(&root), &outside, false).is_err());
+        assert!(resolve_sandboxed_path(Some(&root), &root.join(".env"), false).is_err());
+
+        // Writing .mdp inside root succeeds; writing outside root or writing .bat/.sh when allow_shell_scripts=false fails closed
+        assert!(write_workspace_file_with_backup_policy(
+            &root.join("new.mdp"),
+            "integrator = md\n",
+            Some(&root),
+            false
+        )
+        .is_ok());
+        assert!(write_workspace_file_with_backup_policy(
+            &outside,
+            "integrator = md\n",
+            Some(&root),
+            false
+        )
+        .is_err());
+        assert!(write_workspace_file_with_backup_policy(
+            &root.join("run.bat"),
+            "echo hi\n",
+            Some(&root),
+            false
+        )
+        .is_err());
+        assert!(write_workspace_file_with_backup_policy(
+            &root.join("run.sh"),
+            "#!/bin/sh\n",
+            Some(&root),
+            false
+        )
+        .is_err());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

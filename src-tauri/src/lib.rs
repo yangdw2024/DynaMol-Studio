@@ -14,6 +14,7 @@ async fn invoke_studio_rpc_cmd(
         jobs: jobs.inner().clone(),
         xtc: xtc.inner().clone(),
         allow_shell_scripts: true,
+        workspace_root: None,
     };
     dispatch_studio_rpc(&state, &cmd, &args).await
 }

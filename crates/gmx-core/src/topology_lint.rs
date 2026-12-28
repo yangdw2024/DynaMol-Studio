@@ -13,6 +13,9 @@ use crate::CoreError;
 
 const MAX_INCLUDE_DEPTH: usize = 16;
 const MAX_MACRO_EXPAND_PASSES: usize = 8;
+const MAX_EXPANDED_LINE_BYTES: usize = 64 * 1024;
+const MAX_TOTAL_EXPANDED_LINES: usize = 2_000_000;
+const MAX_TOTAL_EXPANDED_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MoleculeChargeSummary {
@@ -131,14 +134,14 @@ fn is_ident_continue(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
-fn expand_macro_tokens(line: &str, macros: &BTreeMap<String, String>) -> String {
+fn expand_macro_tokens(line: &str, macros: &BTreeMap<String, String>) -> Result<String, CoreError> {
     if macros.is_empty() {
-        return line.to_string();
+        return Ok(line.to_string());
     }
     let mut cur = line.to_string();
     for _ in 0..MAX_MACRO_EXPAND_PASSES {
         let bytes = cur.as_bytes();
-        let mut next = String::with_capacity(cur.len());
+        let mut next = String::with_capacity(cur.len().min(MAX_EXPANDED_LINE_BYTES));
         let mut changed = false;
         let mut i = 0usize;
         while i < bytes.len() {
@@ -151,19 +154,32 @@ fn expand_macro_tokens(line: &str, macros: &BTreeMap<String, String>) -> String 
                 let tok = &cur[start..i];
                 if let Some(rep) = macros.get(tok) {
                     if rep != tok {
+                        if next.len().saturating_add(rep.len()) > MAX_EXPANDED_LINE_BYTES {
+                            return Err(CoreError::Validation(format!(
+                                "安全拦截：拓扑宏展开单行超过安全上限 ({MAX_EXPANDED_LINE_BYTES} B)，疑似 Billion Laughs 宏炸弹"
+                            )));
+                        }
                         next.push_str(rep);
                         changed = true;
                         continue;
                     }
                 }
-                next.push_str(tok);
-            } else {
-                if let Some(ch) = cur[i..].chars().next() {
-                    next.push(ch);
-                    i += ch.len_utf8();
-                } else {
-                    break;
+                if next.len().saturating_add(tok.len()) > MAX_EXPANDED_LINE_BYTES {
+                    return Err(CoreError::Validation(format!(
+                        "安全拦截：拓扑宏展开单行超过安全上限 ({MAX_EXPANDED_LINE_BYTES} B)"
+                    )));
                 }
+                next.push_str(tok);
+            } else if let Some(ch) = cur[i..].chars().next() {
+                if next.len().saturating_add(ch.len_utf8()) > MAX_EXPANDED_LINE_BYTES {
+                    return Err(CoreError::Validation(format!(
+                        "安全拦截：拓扑宏展开单行超过安全上限 ({MAX_EXPANDED_LINE_BYTES} B)"
+                    )));
+                }
+                next.push(ch);
+                i += ch.len_utf8();
+            } else {
+                break;
             }
         }
         cur = next;
@@ -171,7 +187,7 @@ fn expand_macro_tokens(line: &str, macros: &BTreeMap<String, String>) -> String 
             break;
         }
     }
-    cur
+    Ok(cur)
 }
 
 fn collect_search_dirs(extra_dirs: &[PathBuf]) -> Vec<PathBuf> {
@@ -198,6 +214,7 @@ fn expand_topology_file(
     external_ff: &mut Vec<String>,
     missing_local: &mut Vec<String>,
     expanded_lines: &mut Vec<String>,
+    total_expanded_bytes: &mut usize,
 ) -> Result<(), CoreError> {
     if depth > MAX_INCLUDE_DEPTH {
         return Err(CoreError::Validation(
@@ -314,6 +331,7 @@ fn expand_topology_file(
                     external_ff,
                     missing_local,
                     expanded_lines,
+                    total_expanded_bytes,
                 )?;
             } else if is_likely_system_ff_include(&inc) {
                 if !external_ff.contains(&inc) {
@@ -331,11 +349,21 @@ fn expand_topology_file(
             )));
         }
 
-        if code.starts_with('[') && code.ends_with(']') {
-            expanded_lines.push(code.to_string());
+        let out_line = if code.starts_with('[') && code.ends_with(']') {
+            code.to_string()
         } else {
-            expanded_lines.push(expand_macro_tokens(code, macros));
+            expand_macro_tokens(code, macros)?
+        };
+        if expanded_lines.len() >= MAX_TOTAL_EXPANDED_LINES
+            || total_expanded_bytes.saturating_add(out_line.len()) > MAX_TOTAL_EXPANDED_BYTES
+        {
+            return Err(CoreError::Validation(format!(
+                "安全拦截：拓扑展开总规模超出硬上限（上限 {MAX_TOTAL_EXPANDED_LINES} 行 / {} MiB），疑似 DAG 指数 #include 炸弹",
+                MAX_TOTAL_EXPANDED_BYTES / (1024 * 1024)
+            )));
         }
+        *total_expanded_bytes = total_expanded_bytes.saturating_add(out_line.len());
+        expanded_lines.push(out_line);
     }
 
     if !cond_stack.is_empty() {
@@ -392,6 +420,7 @@ pub fn audit_topology_preflight_with_includes(
     let mut external_ff = Vec::new();
     let mut missing_local = Vec::new();
     let mut expanded_lines = Vec::new();
+    let mut total_expanded_bytes = 0usize;
 
     expand_topology_file(
         top_path,
@@ -404,6 +433,7 @@ pub fn audit_topology_preflight_with_includes(
         &mut external_ff,
         &mut missing_local,
         &mut expanded_lines,
+        &mut total_expanded_bytes,
     )?;
 
     #[derive(Default)]
@@ -701,6 +731,22 @@ mod tests {
         assert!(
             audit_topology_preflight(&bad_top, None, &["EXTRA_NEGATIVE".to_string()],).is_err()
         );
+
+        // Billion-Laughs cascading macro expansion bomb must fail closed within 64 KiB line cap
+        let bomb_top = dir.join("macro_bomb.top");
+        std::fs::write(
+            &bomb_top,
+            "#define A XXXXXXXXXXXXXXXX\n\
+             #define B A A A A A A A A\n\
+             #define C B B B B B B B B\n\
+             #define D C C C C C C C C\n\
+             #define E D D D D D D D D\n\
+             #define F E E E E E E E E\n\
+             [ system ]\n\
+             F F F F\n",
+        )
+        .unwrap();
+        assert!(audit_topology_preflight(&bomb_top, None, &[]).is_err());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -326,6 +326,7 @@ pub fn is_forbidden_ssrf_ip(ip: IpAddr) -> bool {
                 || v4.is_documentation()
                 || v4.is_multicast()
                 || v4.is_unspecified()
+                || v4.octets()[0] == 0 // 0.0.0.0/8 "this network"
                 || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
             // CGNAT 100.64.0.0/10
         }
@@ -500,10 +501,14 @@ pub async fn run_openai_compatible_chat(
     ));
     let _body_guard = TempBodyGuard(tmp_path.clone());
     {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp_path)?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp_path)?;
         f.write_all(body.as_bytes())?;
     }
 
@@ -517,6 +522,8 @@ pub async fn run_openai_compatible_chat(
         "=https",
         "--max-redirs",
         "0",
+        "--max-filesize",
+        "2097152",
         "--max-time",
         &max_time,
         "--resolve",
@@ -739,6 +746,7 @@ mod tests {
         assert!(validate_openai_endpoint_url("https://[::1]/v1/chat/completions").is_err());
         assert!(is_forbidden_ssrf_ip("172.16.0.5".parse().unwrap()));
         assert!(is_forbidden_ssrf_ip("100.64.0.1".parse().unwrap()));
+        assert!(is_forbidden_ssrf_ip("0.0.0.1".parse().unwrap()));
         assert!(!is_forbidden_ssrf_ip("93.184.216.34".parse().unwrap()));
     }
 

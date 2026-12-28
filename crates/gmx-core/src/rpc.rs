@@ -2,7 +2,7 @@
 //! Eliminates command-table duplication and guarantees 100% behavioral parity across Desktop, Browser/SSH Daemon, and CI tests.
 
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -41,15 +41,15 @@ use crate::{
         backup_before_overwrite, build_remote_cluster_probe_cmd, build_remote_list_dir_cmd,
         build_remote_tail_cmd, build_scheduler_cancel_cmd, build_scheduler_status_cmd,
         build_scheduler_submit_cmd, build_scp_pull_command, build_slurm_sbatch_script,
-        build_ssh_command, build_ssh_daemon_tunnel_cmd, ExecutionTarget, SlurmJobConfig,
-        SshProfile,
+        build_ssh_command, build_ssh_daemon_tunnel_cmd, validate_safe_env_script_path,
+        ExecutionTarget, SlurmJobConfig, SshProfile,
     },
     telemetry::{
         build_resume_mdrun_command, parse_md_telemetry_chunk, read_md_telemetry_incremental,
     },
     text::{
         decode_text_bytes, probe_environment, read_text_file_bounded, validate_cli_arg,
-        validate_fs_path, validate_studio_job_program, MAX_TEXT_READ_BYTES,
+        validate_studio_job_program, MAX_TEXT_READ_BYTES,
     },
     topology_lint::audit_topology_preflight_with_includes,
     validation::{
@@ -58,7 +58,7 @@ use crate::{
     },
     workspace::{
         app_state_base_dir, inspect_workspace_dir, integrate_ligand_itp_into_top,
-        write_workspace_file_with_backup,
+        resolve_sandboxed_path, write_workspace_file_with_backup_policy,
     },
     xtc::{seed_demo_workspace, XtcSessionRegistry},
     xvg::parse_xvg_file,
@@ -69,6 +69,7 @@ pub struct StudioRpcState {
     pub jobs: Jobs,
     pub xtc: XtcSessionRegistry,
     pub allow_shell_scripts: bool,
+    pub workspace_root: Option<PathBuf>,
 }
 
 impl Default for StudioRpcState {
@@ -77,6 +78,7 @@ impl Default for StudioRpcState {
             jobs: Jobs::with_shared_default(None),
             xtc: XtcSessionRegistry::default(),
             allow_shell_scripts: false,
+            workspace_root: None,
         }
     }
 }
@@ -155,6 +157,18 @@ pub async fn dispatch_studio_rpc(
         get_val(args, camel, snake)
             .and_then(|v| v.as_u64())
             .unwrap_or(def)
+    };
+    let u16_port_arg = |camel: &str, snake: &str, def: u16| -> Result<u16, String> {
+        match get_val(args, camel, snake) {
+            None | Some(Value::Null) => Ok(def),
+            Some(v) => {
+                let n = v
+                    .as_u64()
+                    .ok_or_else(|| format!("端口参数 {camel} 必须为非负整数"))?;
+                u16::try_from(n)
+                    .map_err(|_| format!("安全拦截：端口参数 {camel} ({n}) 超出合法范围 1..=65535"))
+            }
+        }
     };
     let f64_arg = |camel: &str, snake: &str, def: f64| -> f64 {
         get_val(args, camel, snake)
@@ -422,12 +436,40 @@ pub async fn dispatch_studio_rpc(
                 serde_json::from_value(args.get("specs").cloned().unwrap_or_else(|| json!([])))
                     .map_err(|e| e.to_string())?;
             let work_dir = str_arg("workDir", "work_dir").to_string();
-            if matches!(target, ExecutionTarget::Local { .. }) {
-                let wd = Path::new(&work_dir);
-                for spec in &specs {
-                    validate_studio_job_program(&spec.program, Some(wd), state.allow_shell_scripts)
-                        .map_err(|e| e.to_string())?;
+            let forbidden_local_dir = match &target {
+                ExecutionTarget::Local { .. } => {
+                    let safe_wd = resolve_sandboxed_path(
+                        state.workspace_root.as_deref(),
+                        Path::new(&work_dir),
+                        false,
+                    )?;
+                    Some(safe_wd)
                 }
+                ExecutionTarget::Wsl2 { env_script, .. } => {
+                    if let Some(es) = env_script.as_deref() {
+                        validate_safe_env_script_path(es, state.allow_shell_scripts)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    None
+                }
+                ExecutionTarget::LinuxSsh {
+                    remote_env_script, ..
+                } => {
+                    if let Some(es) = remote_env_script.as_deref() {
+                        validate_safe_env_script_path(es, state.allow_shell_scripts)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    None
+                }
+            };
+            // Enforce executable allowlist across ALL targets (Local, Wsl2, LinuxSsh)
+            for spec in &specs {
+                validate_studio_job_program(
+                    &spec.program,
+                    forbidden_local_dir.as_deref(),
+                    state.allow_shell_scripts,
+                )
+                .map_err(|e| e.to_string())?;
             }
             state
                 .jobs
@@ -447,22 +489,39 @@ pub async fn dispatch_studio_rpc(
                 .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string()))
         }
         "cancel_job" => state.jobs.cancel(str_arg("id", "id")).map(|_| Value::Null),
-        "write_file_cmd" => write_workspace_file_with_backup(
+        "write_file_cmd" => write_workspace_file_with_backup_policy(
             Path::new(str_arg("path", "path")),
             str_arg("content", "content"),
+            state.workspace_root.as_deref(),
+            state.allow_shell_scripts,
         )
         .map(|_| Value::Null),
         "read_file_cmd" => {
-            read_text_file_bounded(Path::new(str_arg("path", "path")), MAX_TEXT_READ_BYTES)
+            let safe_path = resolve_sandboxed_path(
+                state.workspace_root.as_deref(),
+                Path::new(str_arg("path", "path")),
+                false,
+            )?;
+            read_text_file_bounded(&safe_path, MAX_TEXT_READ_BYTES)
                 .map(Value::String)
                 .map_err(|e| format!("读取文件失败: {e}"))
         }
-        "rollback_backup_cmd" => rollback_backup_file(Path::new(str_arg("path", "path")))
-            .map(Value::Bool)
-            .map_err(|e| e.to_string()),
+        "rollback_backup_cmd" => {
+            let safe_path = resolve_sandboxed_path(
+                state.workspace_root.as_deref(),
+                Path::new(str_arg("path", "path")),
+                true,
+            )?;
+            rollback_backup_file(&safe_path)
+                .map(Value::Bool)
+                .map_err(|e| e.to_string())
+        }
         "read_manifest_cmd" => {
-            let dir = Path::new(str_arg("workDir", "work_dir"));
-            validate_fs_path(dir).map_err(|e| e.to_string())?;
+            let dir = resolve_sandboxed_path(
+                state.workspace_root.as_deref(),
+                Path::new(str_arg("workDir", "work_dir")),
+                false,
+            )?;
             let mp = dir.join("simulation_manifest.json");
             if !mp.is_file() {
                 return Ok(Value::Null);
@@ -560,9 +619,13 @@ pub async fn dispatch_studio_rpc(
             Ok(Value::Null)
         }
         "test_ssh_connection_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
             let host = str_arg("host", "host");
             let username = str_arg("username", "username");
+            if let Some(es) = opt_str("remoteEnvScript", "remote_env_script") {
+                validate_safe_env_script_path(es, state.allow_shell_scripts)
+                    .map_err(|e| e.to_string())?;
+            }
             let probe = CommandSpec::new(
                 "gmx",
                 vec!["--version".into()],
@@ -589,7 +652,11 @@ pub async fn dispatch_studio_rpc(
             )))
         }
         "probe_remote_cluster_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
+            if let Some(es) = opt_str("remoteEnvScript", "remote_env_script") {
+                validate_safe_env_script_path(es, state.allow_shell_scripts)
+                    .map_err(|e| e.to_string())?;
+            }
             let spec = build_remote_cluster_probe_cmd(
                 str_arg("host", "host"),
                 port,
@@ -603,7 +670,7 @@ pub async fn dispatch_studio_rpc(
                 .map(Value::String)
         }
         "list_remote_dir_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
             let spec = build_remote_list_dir_cmd(
                 str_arg("host", "host"),
                 port,
@@ -621,7 +688,7 @@ pub async fn dispatch_studio_rpc(
             serde_json::to_value(entries).map_err(|e| e.to_string())
         }
         "tail_remote_log_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
             let cap = u64_arg("maxBytes", "max_bytes", 262_144);
             let host = str_arg("host", "host");
             let username = str_arg("username", "username");
@@ -650,17 +717,20 @@ pub async fn dispatch_studio_rpc(
             serde_json::to_value(snap).map_err(|e| e.to_string())
         }
         "pull_remote_artifact_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
-            let work_dir = Path::new(str_arg("localWorkDir", "local_work_dir"));
-            validate_fs_path(work_dir).map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(work_dir).map_err(|e| format!("创建本地工作目录失败: {e}"))?;
+            let port = u16_port_arg("port", "port", 22)?;
+            let work_dir = resolve_sandboxed_path(
+                state.workspace_root.as_deref(),
+                Path::new(str_arg("localWorkDir", "local_work_dir")),
+                true,
+            )?;
+            std::fs::create_dir_all(&work_dir).map_err(|e| format!("创建本地工作目录失败: {e}"))?;
             let (spec, dest) = build_scp_pull_command(
                 str_arg("host", "host"),
                 port,
                 str_arg("username", "username"),
                 opt_str("identityFile", "identity_file"),
                 str_arg("remoteFile", "remote_file"),
-                work_dir,
+                &work_dir,
                 str_arg("localFilename", "local_filename"),
             )
             .map_err(|e| e.to_string())?;
@@ -676,7 +746,7 @@ pub async fn dispatch_studio_rpc(
             }))
         }
         "scheduler_submit_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
             let spec = build_scheduler_submit_cmd(
                 str_arg("host", "host"),
                 port,
@@ -692,7 +762,7 @@ pub async fn dispatch_studio_rpc(
                 .map(Value::String)
         }
         "scheduler_status_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
             let spec = build_scheduler_status_cmd(
                 str_arg("host", "host"),
                 port,
@@ -707,7 +777,7 @@ pub async fn dispatch_studio_rpc(
                 .map(Value::String)
         }
         "scheduler_cancel_cmd" => {
-            let port = u64_arg("port", "port", 22) as u16;
+            let port = u16_port_arg("port", "port", 22)?;
             let spec = build_scheduler_cancel_cmd(
                 str_arg("host", "host"),
                 port,
@@ -913,11 +983,11 @@ pub async fn dispatch_studio_rpc(
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),
         "build_ssh_daemon_tunnel_cmd" => build_ssh_daemon_tunnel_cmd(
             str_arg("host", "host"),
-            u64_arg("port", "port", 22) as u16,
+            u16_port_arg("port", "port", 22)?,
             str_arg("username", "username"),
             opt_str("identityFile", "identity_file"),
-            u64_arg("localPort", "local_port", 18765) as u16,
-            u64_arg("remotePort", "remote_port", 18765) as u16,
+            u16_port_arg("localPort", "local_port", 18765)?,
+            u16_port_arg("remotePort", "remote_port", 18765)?,
         )
         .map_err(|e| e.to_string())
         .and_then(|v| serde_json::to_value(v).map_err(|e| e.to_string())),

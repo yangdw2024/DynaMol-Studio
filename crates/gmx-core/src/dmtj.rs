@@ -231,6 +231,29 @@ pub fn read_dmtj_frame_angstrom(
         (cell[2] * 10.0) as f32,
     ];
 
+    let bytes_per_atom: u64 = if version == DMTJ_FORMAT_V2_QUANT16 {
+        6
+    } else {
+        12
+    };
+    let extra_hdr: u64 = if version == DMTJ_FORMAT_V2_QUANT16 {
+        24
+    } else {
+        0
+    };
+    let required_payload = (n as u64)
+        .checked_mul(bytes_per_atom)
+        .and_then(|v| v.checked_add(extra_hdr))
+        .ok_or_else(|| CoreError::Validation("DMTJ 帧载荷字节数计算溢出".into()))?;
+    let cur_pos = file.stream_position()?;
+    let file_len = file.metadata()?.len();
+    if cur_pos.saturating_add(required_payload) > file_len {
+        return Err(CoreError::Validation(format!(
+            "DMTJ 帧载荷超出文件剩余长度（需要 {required_payload} B，剩余 {} B），疑似文件被截断或 TOCTOU 篡改",
+            file_len.saturating_sub(cur_pos)
+        )));
+    }
+
     let mut all_a = Vec::with_capacity(n * 3);
     if version == DMTJ_FORMAT_V2_QUANT16 {
         let mut bbox = [0u8; 24];

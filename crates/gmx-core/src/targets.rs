@@ -629,6 +629,62 @@ pub fn build_scheduler_cancel_cmd(
     )
 }
 
+/// Validate an optional `GMXRC` environment script path.
+/// When `allow_shell_scripts == false`, only standard `GMXRC` / `GMXRC.bash` / `GMXRC.sh` / `GMXRC.zsh`
+/// basenames without `..` traversal are permitted to prevent arbitrary `source` execution.
+pub fn validate_safe_env_script_path(
+    script: &str,
+    allow_shell_scripts: bool,
+) -> Result<(), CoreError> {
+    let trimmed = script.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    validate_cli_arg(trimmed, "环境初始化脚本路径")?;
+    if trimmed.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(CoreError::Validation(
+            "安全拦截：环境脚本路径不允许包含 '..' 路径穿越段".into(),
+        ));
+    }
+    if !allow_shell_scripts {
+        let base = trimmed
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let allowed = matches!(
+            base.as_str(),
+            "gmxrc" | "gmxrc.bash" | "gmxrc.sh" | "gmxrc.zsh" | "gmxrc.csh"
+        );
+        if !allowed {
+            return Err(CoreError::Validation(format!(
+                "安全拦截：无头沙盒模式禁止 source 非标准环境脚本 ({base})，仅允许标准 GMXRC* 脚本"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Strict remote path allowlist for `scp` (blocks all POSIX shell metacharacters, spaces, quotes,
+/// command substitution, globs, and leading `-` so legacy SCP servers cannot execute injected commands).
+fn validate_scp_remote_path(raw: &str) -> Result<String, CoreError> {
+    let clean = validate_remote_path(raw, "远端产物路径")?;
+    if clean.starts_with('-') {
+        return Err(CoreError::Validation(
+            "安全拦截：SCP 远端路径不得以 '-' 开头".into(),
+        ));
+    }
+    if !clean
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'_' | b'-' | b'~' | b'+'))
+    {
+        return Err(CoreError::Validation(
+            "安全拦截：SCP 远端路径包含非法字符或 Shell 元字符（仅允许字母/数字/._/~+-）".into(),
+        ));
+    }
+    Ok(clean)
+}
+
 /// Build a safe `scp` command to pull a single allowlisted artifact into `local_work_dir`.
 /// Returns `(CommandSpec, resolved_local_destination_path)`.
 pub fn build_scp_pull_command(
@@ -642,7 +698,7 @@ pub fn build_scp_pull_command(
 ) -> Result<(CommandSpec, PathBuf), CoreError> {
     let (clean_host, clean_user, clean_key) =
         validate_ssh_target(host, port, username, identity_file)?;
-    let clean_remote = validate_remote_path(remote_file, "远端产物路径")?;
+    let clean_remote = validate_scp_remote_path(remote_file)?;
     validate_artifact_extension(&clean_remote)?;
     let dest = resolve_local_artifact_dest(local_work_dir, local_filename)?;
 
@@ -660,6 +716,7 @@ pub fn build_scp_pull_command(
         args.push("-i".into());
         args.push(key);
     }
+    args.push("--".into());
     args.push(format!("{clean_user}@{clean_host}:{clean_remote}"));
     args.push(dest.display().to_string());
 
@@ -1016,5 +1073,47 @@ mod tests {
             build_ssh_daemon_tunnel_cmd("hpc.example.org;id", 22, "alice", None, 18765, 18765)
                 .is_err()
         );
+
+        // Safe env script whitelist when allow_shell_scripts=false
+        assert!(validate_safe_env_script_path("/opt/gromacs/bin/GMXRC", false).is_ok());
+        assert!(validate_safe_env_script_path("/opt/gromacs/bin/GMXRC.bash", false).is_ok());
+        assert!(validate_safe_env_script_path("/tmp/evil.sh", false).is_err());
+        assert!(validate_safe_env_script_path("/tmp/../GMXRC", false).is_err());
+
+        // SCP remote path metacharacter injection must be blocked & `--` must be present
+        let dir = std::env::temp_dir().join(format!("gmx_scp_meta_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let (ok_scp, _) = build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/run_1/md.log",
+            &dir,
+            "md.log",
+        )
+        .unwrap();
+        assert!(ok_scp.args.contains(&"--".to_string()));
+        assert!(build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/$(id)/md.log",
+            &dir,
+            "md.log"
+        )
+        .is_err());
+        assert!(build_scp_pull_command(
+            "hpc.example.org",
+            22,
+            "alice",
+            None,
+            "/scratch/a;id/md.log",
+            &dir,
+            "md.log"
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

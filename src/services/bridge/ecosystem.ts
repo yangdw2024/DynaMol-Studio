@@ -475,7 +475,7 @@ export async function verifyProvenance(workDir: string): Promise<ProvenanceVerif
     mismatches: [],
     provenance: {
       schema: "molforge.provenance.v1",
-      generator: "DynaMol-Studio/0.4.3",
+      generator: "DynaMol-Studio/0.5.0",
       smiles_or_2d_sha256: "demo",
       conformer_3d_xyz_sha256: "demo",
       forcefield_itp_sha256: "demo",

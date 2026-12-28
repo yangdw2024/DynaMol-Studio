@@ -18,13 +18,43 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 
 const MAX_HTTP_REQ_BYTES: usize = 8 * 1024 * 1024;
 const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_CONCURRENT_CONNS: usize = 64;
+
+/// Generate a cryptographically secure 256-bit (64 hex chars) Bearer token from OS CSPRNG.
+/// Fail-closed: returns an error if OS entropy cannot be read.
+fn generate_csprng_token_hex() -> anyhow::Result<String> {
+    let mut bytes = [0u8; 32];
+    #[cfg(windows)]
+    {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn SystemFunction036(buf: *mut u8, len: u32) -> u8;
+        }
+        let ok = unsafe { SystemFunction036(bytes.as_mut_ptr(), bytes.len() as u32) };
+        if ok == 0 {
+            anyhow::bail!("OS CSPRNG (RtlGenRandom) failed while generating Bearer token");
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        use std::io::Read;
+        let mut f = std::fs::File::open("/dev/urandom")?;
+        f.read_exact(&mut bytes)?;
+    }
+    let mut hex = String::with_capacity(64);
+    for b in bytes {
+        hex.push_str(&format!("{b:02x}"));
+    }
+    Ok(hex)
+}
 
 struct DaemonState {
     dist_dir: PathBuf,
-    auth_token: Option<String>,
+    auth_token: String,
     is_loopback_bind: bool,
     allow_lan: bool,
     rpc: StudioRpcState,
@@ -81,6 +111,10 @@ async fn main() -> anyhow::Result<()> {
     let mut host = "127.0.0.1".to_string();
     let mut port: u16 = 18430;
     let mut dist_dir = PathBuf::from("dist");
+    let mut workspace_root: Option<PathBuf> = std::env::var("GMX_STUDIO_WORKSPACE_ROOT")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from);
     let mut auth_token = std::env::var("GMX_STUDIO_TOKEN")
         .ok()
         .filter(|s| !s.is_empty());
@@ -103,6 +137,10 @@ async fn main() -> anyhow::Result<()> {
                 dist_dir = PathBuf::from(&argv[i + 1]);
                 i += 2;
             }
+            "--workspace-root" if i + 1 < argv.len() => {
+                workspace_root = Some(PathBuf::from(&argv[i + 1]));
+                i += 2;
+            }
             "--token" if i + 1 < argv.len() => {
                 auth_token = Some(argv[i + 1].clone());
                 i += 2;
@@ -118,7 +156,8 @@ async fn main() -> anyhow::Result<()> {
             "-h" | "--help" => {
                 println!(
                     "gmx-studio-daemon — Headless Web Server for DynaMol-Studio\n\
-                     Usage: gmx-studio-daemon [--host 127.0.0.1] [--port 18430] [--dist ./dist] [--token <SECRET>] [--allow-lan] [--allow-shell-scripts]"
+                     Usage: gmx-studio-daemon [--host 127.0.0.1] [--port 18430] [--dist ./dist] [--workspace-root <DIR>] [--allow-lan] [--allow-shell-scripts]\n\
+                     Security: Always enforces Bearer token auth (set GMX_STUDIO_TOKEN env var to avoid /proc cmdline exposure; otherwise an ephemeral 256-bit token is generated on stderr)."
                 );
                 return Ok(());
             }
@@ -130,28 +169,72 @@ async fn main() -> anyhow::Result<()> {
     let is_loopback_bind = addr.ip().is_loopback();
     if !is_loopback_bind && (!allow_lan || auth_token.is_none()) {
         anyhow::bail!(
-            "Security gate: non-loopback bind ({addr}) requires BOTH --allow-lan and --token / GMX_STUDIO_TOKEN"
+            "Security gate: non-loopback bind ({addr}) requires BOTH --allow-lan and explicit GMX_STUDIO_TOKEN / --token"
+        );
+    }
+
+    let (resolved_token, generated_ephemeral) = match auth_token {
+        Some(t) => (t, false),
+        None => (generate_csprng_token_hex()?, true),
+    };
+
+    let raw_ws_root = match workspace_root {
+        Some(p) => p,
+        None => std::env::current_dir()?,
+    };
+    let canon_ws_root = std::fs::canonicalize(&raw_ws_root).map_err(|e| {
+        anyhow::anyhow!(
+            "Security gate: --workspace-root ({}) must be an existing directory: {e}",
+            raw_ws_root.display()
+        )
+    })?;
+    if !canon_ws_root.is_dir() {
+        anyhow::bail!(
+            "Security gate: --workspace-root ({}) must be a directory",
+            canon_ws_root.display()
         );
     }
 
     let state = Arc::new(DaemonState {
         dist_dir,
-        auth_token,
+        auth_token: resolved_token.clone(),
         is_loopback_bind,
         allow_lan,
         rpc: StudioRpcState {
             jobs: Jobs::with_shared_default(None),
             xtc: XtcSessionRegistry::default(),
             allow_shell_scripts,
+            workspace_root: Some(canon_ws_root.clone()),
         },
     });
     let listener = TcpListener::bind(addr).await?;
-    eprintln!("DynaMol-Studio Headless Web Daemon listening on http://{addr}");
+    eprintln!(
+        "DynaMol-Studio Headless Web Daemon listening on http://{addr} (workspace sandbox: {})",
+        canon_ws_root.display()
+    );
+    if generated_ephemeral {
+        eprintln!(
+            "Ephemeral 256-bit Bearer Token (required for /api/*; prefer GMX_STUDIO_TOKEN env var): {resolved_token}"
+        );
+    }
 
+    let conn_limiter = Arc::new(Semaphore::new(MAX_CONCURRENT_CONNS));
     loop {
         let (stream, _) = listener.accept().await?;
+        let Ok(permit) = conn_limiter.clone().try_acquire_owned() else {
+            let mut s = stream;
+            let _ = write_http(
+                &mut s,
+                503,
+                "application/json",
+                b"{\"ok\":false,\"error\":\"too many concurrent connections\"}",
+            )
+            .await;
+            continue;
+        };
         let state_cl = state.clone();
         tokio::spawn(async move {
+            let _permit = permit;
             let _ = handle_connection(stream, state_cl).await;
         });
     }
@@ -411,20 +494,18 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
         }
     }
 
-    if let Some(ref expected) = state.auth_token {
-        if url_path.starts_with("/api/") && url_path != "/api/health" {
-            let authed = bearer_hdr
-                .map(|b| constant_time_eq(b.as_bytes(), expected.as_bytes()))
-                .unwrap_or(false);
-            if !authed {
-                return write_http(
-                    &mut stream,
-                    401,
-                    "application/json",
-                    b"{\"error\":\"unauthorized\"}",
-                )
-                .await;
-            }
+    if url_path.starts_with("/api/") && url_path != "/api/health" {
+        let authed = bearer_hdr
+            .map(|b| constant_time_eq(b.as_bytes(), state.auth_token.as_bytes()))
+            .unwrap_or(false);
+        if !authed {
+            return write_http(
+                &mut stream,
+                401,
+                "application/json",
+                b"{\"error\":\"unauthorized\"}",
+            )
+            .await;
         }
     }
 
@@ -507,15 +588,17 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<DaemonState>) -> an
         }
         let candidate = state.dist_dir.join(rel_path);
         let serve_path = if candidate.is_file() {
-            if let (Ok(dist_canon), Ok(cand_canon)) = (
+            match (
                 std::fs::canonicalize(&state.dist_dir),
                 std::fs::canonicalize(&candidate),
             ) {
-                if !cand_canon.starts_with(&dist_canon) {
+                (Ok(dist_canon), Ok(cand_canon)) if cand_canon.starts_with(&dist_canon) => {
+                    cand_canon
+                }
+                _ => {
                     return write_http(&mut stream, 403, "text/plain", b"Forbidden").await;
                 }
             }
-            candidate
         } else {
             state.dist_dir.join("index.html")
         };

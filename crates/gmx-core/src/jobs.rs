@@ -2,7 +2,8 @@ use crate::runner::CommandSpec;
 use crate::targets::{build_ssh_command, build_wsl_command, ExecutionTarget};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, VecDeque};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -21,10 +22,74 @@ fn is_safe_job_id(id: &str) -> bool {
         && !id.contains('\0')
 }
 
+/// RAII guard for a cross-process atomic workdir lock file (`O_CREAT | O_EXCL`).
+struct WorkdirLockGuard(Option<PathBuf>);
+
+impl Drop for WorkdirLockGuard {
+    fn drop(&mut self) {
+        if let Some(ref p) = self.0 {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+fn acquire_workdir_lock(state_dir: &Path, workdir_key: &str) -> Result<WorkdirLockGuard, String> {
+    let locks_dir = state_dir.join("locks");
+    std::fs::create_dir_all(&locks_dir).map_err(|e| format!("创建目录锁文件夹失败: {e}"))?;
+    let digest = Sha256::digest(workdir_key.as_bytes());
+    let mut hex_prefix = String::with_capacity(32);
+    for b in &digest[..16] {
+        hex_prefix.push_str(&format!("{b:02x}"));
+    }
+    let lock_path = locks_dir.join(format!("wd_{hex_prefix}.lock"));
+
+    for attempt in 0..2 {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+        {
+            Ok(mut f) => {
+                let _ = writeln!(f, "{}", std::process::id());
+                let _ = writeln!(f, "{}", Utc::now().to_rfc3339());
+                return Ok(WorkdirLockGuard(Some(lock_path)));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let stale = std::fs::read_to_string(&lock_path)
+                    .ok()
+                    .map(|txt| {
+                        let mut lines = txt.lines();
+                        let pid = lines.next().and_then(|s| s.trim().parse::<u32>().ok());
+                        let started = lines
+                            .next()
+                            .and_then(|s| DateTime::parse_from_rfc3339(s.trim()).ok())
+                            .map(|dt| dt.timestamp_millis().saturating_add(5_000));
+                        match pid {
+                            Some(p) => !is_os_pid_alive_not_after(p, started),
+                            None => true,
+                        }
+                    })
+                    .unwrap_or(false);
+                if stale && attempt == 0 {
+                    let _ = std::fs::remove_file(&lock_path);
+                    continue;
+                }
+                return Err(
+                    "安全互斥拦截：跨进程原子目录锁生效，同一工作目录正在被另一活动作业占用，请等待其完成或先停止后再提交。"
+                        .into(),
+                );
+            }
+            Err(e) => return Err(format!("获取跨进程工作目录锁失败: {e}")),
+        }
+    }
+    Err("安全互斥拦截：无法获取跨进程工作目录原子锁。".into())
+}
+
 /// RAII guard guaranteeing a running job transitions out of `Running`/`Cancelling` even on panic.
 struct ActiveRunGuard {
     job: Arc<Mutex<Job>>,
     finished: bool,
+    _workdir_lock: WorkdirLockGuard,
 }
 
 impl Drop for ActiveRunGuard {
@@ -204,11 +269,11 @@ impl Jobs {
             .collect::<Result<_, _>>()?;
         let req_key = normalize_workdir_key(kind, &directory);
         let mut registry = lock_unpoisoned(&self.registry);
-        let mut active_count = 0usize;
-        for job in registry.values() {
+        let mut active_ids: BTreeSet<String> = BTreeSet::new();
+        for (jid, job) in registry.iter() {
             let snap = &lock_unpoisoned(job).snapshot;
             if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling) {
-                active_count += 1;
+                active_ids.insert(jid.clone());
                 if normalize_workdir_key(&snap.target, &snap.work_dir) == req_key {
                     return Err(format!(
                         "安全互斥拦截：同一工作目录正在被另一活动作业 ({}) 占用，请等待其完成或先停止后再提交。",
@@ -217,31 +282,43 @@ impl Jobs {
                 }
             }
         }
-        if active_count >= MAX_CONCURRENT_JOBS {
-            return Err(format!(
-                "并发作业槽已满（最多同时运行 {MAX_CONCURRENT_JOBS} 个独立目录作业），请等待已有作业完成或取消后再提交。"
-            ));
-        }
+        let mut workdir_lock = WorkdirLockGuard(None);
         if let Some(ref sdir) = self.state_dir {
             if let Ok(entries) = std::fs::read_dir(sdir) {
                 for entry in entries.flatten() {
                     if entry.path().is_dir() {
                         if let Some(jid) = entry.file_name().to_str() {
+                            if jid == "locks" {
+                                continue;
+                            }
                             if let Some(snap) = load_snapshot_from_disk(sdir, jid) {
                                 if matches!(snap.status, JobStatus::Running | JobStatus::Cancelling)
-                                    && normalize_workdir_key(&snap.target, &snap.work_dir)
-                                        == req_key
                                 {
-                                    return Err(format!(
-                                        "安全互斥拦截：同一工作目录正在被另一活动作业 ({jid}) 占用，请等待其完成或先停止后再提交。"
-                                    ));
+                                    active_ids.insert(snap.id.clone());
+                                    if normalize_workdir_key(&snap.target, &snap.work_dir)
+                                        == req_key
+                                    {
+                                        return Err(format!(
+                                            "安全互斥拦截：同一工作目录正在被另一活动作业 ({jid}) 占用，请等待其完成或先停止后再提交。"
+                                        ));
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+            if active_ids.len() >= MAX_CONCURRENT_JOBS {
+                return Err(format!(
+                    "并发作业槽已满（跨进程最多同时运行 {MAX_CONCURRENT_JOBS} 个独立目录作业），请等待已有作业完成或取消后再提交。"
+                ));
+            }
+            workdir_lock = acquire_workdir_lock(sdir, &req_key)?;
             prune_completed_disk_jobs(sdir, 64);
+        } else if active_ids.len() >= MAX_CONCURRENT_JOBS {
+            return Err(format!(
+                "并发作业槽已满（最多同时运行 {MAX_CONCURRENT_JOBS} 个独立目录作业），请等待已有作业完成或取消后再提交。"
+            ));
         }
         while registry.len() >= 32 {
             registry.pop_first();
@@ -289,6 +366,7 @@ impl Jobs {
             receiver,
             kind,
             self.report_dir.clone(),
+            workdir_lock,
         ));
         Ok(id)
     }
@@ -466,10 +544,12 @@ async fn run(
     mut cancel: oneshot::Receiver<()>,
     kind: &str,
     report_dir: Option<PathBuf>,
+    workdir_lock: WorkdirLockGuard,
 ) {
     let mut guard = ActiveRunGuard {
         job: job.clone(),
         finished: false,
+        _workdir_lock: workdir_lock,
     };
     let mut result = (JobStatus::Succeeded, Some(0), None);
     for (index, spec) in commands.into_iter().enumerate() {

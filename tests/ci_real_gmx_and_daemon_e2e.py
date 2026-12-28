@@ -120,7 +120,11 @@ def main() -> None:
         tmp_parent = str(nt_tmp)
 
     with tempfile.TemporaryDirectory(prefix="gmx_studio_e2e_", dir=tmp_parent) as tmp_root:
-        env = dict(os.environ, GMX_STUDIO_STATE_DIR=str(Path(tmp_root) / "state"))
+        env = dict(
+            os.environ,
+            GMX_STUDIO_STATE_DIR=str(Path(tmp_root) / "state"),
+            GMX_STUDIO_TOKEN=token,
+        )
         proc = subprocess.Popen(
             [
                 str(daemon_bin),
@@ -130,8 +134,8 @@ def main() -> None:
                 str(port),
                 "--dist",
                 str(dist_dir),
-                "--token",
-                token,
+                "--workspace-root",
+                tmp_root,
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
