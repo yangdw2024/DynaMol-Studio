@@ -2,10 +2,11 @@
 
 [![CI](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/DynaMol-Studio)](https://github.com/yangdw2024/DynaMol-Studio/releases)
+[![Live Sandbox](https://img.shields.io/badge/在线沙盒预览-GitHub_Pages-009E73.svg)](https://yangdw2024.github.io/DynaMol-Studio/)
 [![npm](https://img.shields.io/npm/v/@yangdw2024/gromacs-studio)](https://www.npmjs.com/package/@yangdw2024/gromacs-studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[English](README.md) | [中文说明](README_ZH.md) | [完整使用说明书](docs/USER_MANUAL.md) | [验证与科学边界](docs/VALIDATION.md)
+[English](README.md) | [中文说明](README_ZH.md) | [在线浏览器沙盒](https://yangdw2024.github.io/DynaMol-Studio/) | [完整使用说明书](docs/USER_MANUAL.md) | [验证与科学边界](docs/VALIDATION.md) | [JOSS 论文稿](paper/paper.md)
 
 **DynaMol-Studio** 是下一代 `GROMACS + DynaMol` 双引擎分子动力学科研工作台、GPU 硬件自动调优中心、100% 桌面同构无头服务器守护进程（`gmx-studio-daemon`）、独立事务级溶剂蒸发工具（`gmx-studio-sa-delete`）与官方 22 工具 Rust MCP 服务器（`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`），同时支持标准通用 GROMACS 工作流与 8 仓库有机光电（OPV/OSC）计算生态契约（`dynamol.run_bundle.v1`、`opv.qc_couplings.v1`、`telemetry.jsonl`、`ecofig.style.v1` 与 `molnova.scene.v1`）。
 
@@ -24,7 +25,7 @@
 - **出版级 2D XVG 绘图与调参浮窗**：出图主题与暗色 UI 解耦（默认 `ACS 粗体` 纯白），支持 7 套文献配色（含 Okabe-Ito 色盲友好）、成对 `X/Y 轴反转`、右键呼出可拖拽缩放 `FloatingPlotCard`、`600 DPI PNG`、真矢量 `SVG` 与 `CSV / LaTeX / Word 三线表` 导出。
 - **零内存膨胀 3D 分子视口与 `.xtc` / 变原子 `.dmtj` 双格式二进制流式播放器**：支持 `球棍` / **`甘草棒 (Licorice 0.16Å)`** / `棍状` / `飘带` / `范德华球` / `线框`，纯 Rust 稀疏 XDR/`DMTJ` 帧头索引 + 72 字节 `GMXF` 二进制帧传输（原生支持 DynaMol `--evap-z` 旋涂薄膜蒸发变原子数轨迹与在盒原子实时消隐）、纯 Rust 零 `gmx` 直读单/双精度 `.edr` 二进制热力学曲线与 `#include`/`#ifdef` 拓扑净电荷配平预检。
 - **安全 MD 流程、链式 PBC 修复与事务级 SA 蒸发**：默认严格 `-maxwarn 0` 并留痕于 `simulation_manifest.json`；内置一键 3 步链式 PBC 修复（`whole -> nojump -> center + compact`）与外部小分子 `.itp` 安全并入 `.top`（防 `Invalid order for directive atomtypes`）；提供跨平台原生 `gmx-studio-sa-delete` 二进制 CLI。
-- **统一 RPC 内核、共享作业账本与 22 工具 MCP 服务**：桌面端、`gmx-studio-daemon` 与 `gmx-mcp` 共享 `gmx_core::rpc` 分发引擎与持久化 `jobs_state` 跨进程作业账本；支持 MolForge `opv.qc_couplings.v1` 自动识别与一键全链路流水线、`UTF-16LE/BE BOM → UTF-8 BOM → UTF-8 → GBK (CP936)` 解码、`ActiveRunGuard` RAII 守护、全套 14 × 3 跨平台脚本模板、MM-PBSA 自由能与 PLUMED 增强采样全闭环。
+- **薄壳 Tauri + 统一 73 命令 RPC + 多作业并发 + 零下载 SSH 隧道与 HITL AI Diff**：78 行薄壳桌面端与 `dynamol-daemon` 100% 共享 `gmx_core::rpc` 分发引擎，支持跨目录最多 4 路并发作业（`MAX_CONCURRENT_JOBS = 4`）；内置 `ssh -N -L` 远端 HPC 零下载流式隧道生成器与人工确认 Unified Diff `.mdp` 补丁器（写入前自动 `.bak` 备份）；官方 22 工具 `dynamol-mcp` / `gmx-mcp` 完整对接 Codex / Claude / Gemini / Cursor。
 
 ## 全功能截图展示
 

@@ -3,6 +3,14 @@
 All notable changes to **DynaMol-Studio** (formerly `GROMACS-Studio`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-28
+
+### Added
+- **Consolidated `v0.5.0` Milestone**: Consolidates the complete `v0.4.2 -> v0.4.4` upgrade track (`DynaMol-Studio` rebrand & CLI aliases, thin 78-line Tauri shell + 100% unified RPC dispatcher, modular TS/Rust core, `MAX_CONCURRENT_JOBS = 4` multi-job ledger, zero-download HPC SSH daemon tunnel cockpit, HITL Unified Diff MDP patcher, and Dual-Engine RunBundle/Provenance E2E CI).
+- **JOSS Publication Readiness & Reproducible Core Benchmarks (`paper/paper.md`, `paper/paper.bib`, `paper/figures/architecture.svg`, `crates/gmx-core/examples/bench_core.rs`)**: Expanded JOSS manuscript with verified bibliography, publication-grade vector architecture diagram, and reproducible release benchmark harness (`cargo run --release -p gmx-core --example bench_core`).
+- **GitHub Pages Live Interactive Sandbox (`.github/workflows/pages.yml`, `vite.config.ts`)**: Added zero-install static browser sandbox deployment workflow (`VITE_BASE=/DynaMol-Studio/`) with clearly labeled synthetic preview data.
+- **Refreshed `DynaMol-Studio` Visual Gallery (`docs/images/*`)**: Re-verified all 9 themes (`minRatio >= 2.2:1`, `docOverflow=0`, `legacySlate=0`, ClearType `auto`) at `1920x1080` and `1280x720` via headless Chrome CDP and refreshed repository screenshots.
+
 ## [0.4.4] - 2026-12-27
 
 ### Added

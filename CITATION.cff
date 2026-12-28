@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/yangdw2024/DynaMol-Studio"
 url: "https://github.com/yangdw2024/DynaMol-Studio"
 license: MIT
-version: "0.4.4"
-date-released: "2026-12-27"
+version: "0.5.0"
+date-released: "2026-12-28"
 keywords:
   - gromacs
   - molecular-dynamics

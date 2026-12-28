@@ -3,6 +3,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig(async () => ({
+  base: process.env.VITE_BASE || "./",
   plugins: [react(), tailwindcss()],
   clearScreen: false,
   build: {

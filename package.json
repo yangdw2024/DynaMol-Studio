@@ -1,6 +1,6 @@
 {
   "name": "@yangdw2024/gromacs-studio",
-  "version": "0.4.4",
+  "version": "0.5.0",
   "description": "Next-generation DynaMol-Studio dual-engine molecular dynamics workbench UI (Tauri 2 + React 19 + Dockview + 3Dmol WebGL/ECharts)",
   "license": "MIT",
   "type": "module",

@@ -1465,7 +1465,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "gmx-core"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "molly",
@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "gmx-mcp"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "gmx-core",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "gromacs-studio"
-version = "0.4.4"
+version = "0.5.0"
 dependencies = [
  "gmx-core",
  "rfd",

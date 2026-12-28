@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 620" width="1080" height="620" role="img" aria-label="DynaMol-Studio Unified Architecture Diagram">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#334155"/>
+    </marker>
+    <style>
+      .title { font: 700 20px Arial, Helvetica, sans-serif; fill: #0F172A; }
+      .subtitle { font: 400 12.5px Arial, Helvetica, sans-serif; fill: #475569; }
+      .tier { font: 700 12px Arial, Helvetica, sans-serif; fill: #334155; }
+      .box-title { font: 700 13.5px Arial, Helvetica, sans-serif; fill: #0F172A; }
+      .box-sub { font: 400 11.5px Arial, Helvetica, sans-serif; fill: #334155; }
+      .mono { font: 700 11px "Consolas", "Courier New", monospace; fill: #0F172A; }
+      .badge { font: 700 10.5px Arial, Helvetica, sans-serif; fill: #FFFFFF; }
+    </style>
+  </defs>
+
+  <!-- Pure white publication background -->
+  <rect x="0" y="0" width="1080" height="620" fill="#FFFFFF"/>
+
+  <!-- Header -->
+  <text x="36" y="38" class="title">DynaMol-Studio v0.5.0 — Unified Dual-Engine MD Workbench &amp; MCP Architecture</text>
+  <text x="36" y="58" class="subtitle">Single Pure-Rust Core (gmx-core) Serving Desktop (Tauri v2), Zero-Download HPC Web Daemon, and 22-Tool AI Agent MCP Server</text>
+  <line x1="36" y1="70" x2="1044" y2="70" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- TIER 1: Clients -->
+  <text x="36" y="96" class="tier">1. INTERACTIVE &amp; AUTOMATION CLIENTS (SHARED STATE &amp; ZERO COMMAND DRIFT)</text>
+
+  <!-- Client 1: Tauri Desktop -->
+  <rect x="36" y="108" width="318" height="104" rx="8" fill="#EFF6FF" stroke="#0072B2" stroke-width="2"/>
+  <rect x="36" y="108" width="318" height="24" rx="7" fill="#0072B2"/>
+  <text x="48" y="124" class="badge">TAURI v2 DESKTOP (src-tauri: 78-line thin shell)</text>
+  <text x="48" y="152" class="box-title">React 19 + Dockview + 9 Themes</text>
+  <text x="48" y="170" class="box-sub">• Standard MD / OPV Ecosystem profile switch</text>
+  <text x="48" y="186" class="box-sub">• 3Dmol.js WebGL + ECharts 6 (600 DPI / SVG)</text>
+  <text x="48" y="202" class="box-sub">• Modular bridge (6 domain TS modules)</text>
+
+  <!-- Client 2: Headless Daemon -->
+  <rect x="381" y="108" width="318" height="104" rx="8" fill="#ECFDF5" stroke="#009E73" stroke-width="2"/>
+  <rect x="381" y="108" width="318" height="24" rx="7" fill="#009E73"/>
+  <text x="393" y="124" class="badge">HEADLESS WEB DAEMON (dynamol-daemon)</text>
+  <text x="393" y="152" class="box-title">Zero-Download HPC SSH Tunnel Cockpit</text>
+  <text x="393" y="170" class="box-sub">• Loopback 127.0.0.1 + Bearer Token + Anti-CSRF</text>
+  <text x="393" y="186" class="box-sub">• ssh -N -L port forwarding (ports &gt;= 1024)</text>
+  <text x="393" y="202" class="box-sub">• Binary /api/xtc/frame GMXF live streaming</text>
+
+  <!-- Client 3: MCP Server -->
+  <rect x="726" y="108" width="318" height="104" rx="8" fill="#FFF7ED" stroke="#D55E00" stroke-width="2"/>
+  <rect x="726" y="108" width="318" height="24" rx="7" fill="#D55E00"/>
+  <text x="738" y="124" class="badge">OFFICIAL MCP SERVER (dynamol-mcp / gmx-mcp)</text>
+  <text x="738" y="152" class="box-title">22 Typed Tools over stdio + HITL AI</text>
+  <text x="738" y="170" class="box-sub">• Codex / Claude / Gemini / Antigravity / Cursor</text>
+  <text x="738" y="186" class="box-sub">• Zero-Key Prompt Handoff &amp; SSRF-guarded HTTPS</text>
+  <text x="738" y="202" class="box-sub">• HITL Unified Diff MDP patcher (auto .bak)</text>
+
+  <!-- Arrows Tier 1 -> Tier 2 -->
+  <line x1="195" y1="212" x2="195" y2="254" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="540" y1="212" x2="540" y2="254" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="885" y1="212" x2="885" y2="254" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- TIER 2: Core -->
+  <rect x="36" y="258" width="1008" height="196" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="2.2"/>
+  <rect x="36" y="258" width="1008" height="28" rx="9" fill="#0F172A"/>
+  <text x="50" y="277" class="badge">2. UNIFIED PURE-RUST SCIENTIFIC CORE (crates/gmx-core · 0 .unwrap() in production · Fail-Closed Security)</text>
+
+  <!-- Core sub-box A -->
+  <rect x="54" y="298" width="312" height="142" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+  <text x="66" y="318" class="box-title">Unified RPC &amp; Multi-Job Ledger</text>
+  <text x="66" y="336" class="mono">rpc.rs · jobs.rs · targets.rs</text>
+  <text x="66" y="356" class="box-sub">• 73-command single RPC dispatcher</text>
+  <text x="66" y="373" class="box-sub">• Up to 4 concurrent jobs (workdir mutex)</text>
+  <text x="66" y="390" class="box-sub">• Cross-process disk ledger + PID guard</text>
+  <text x="66" y="407" class="box-sub">• Slurm / SGE / PBS + POSIX quoting</text>
+  <text x="66" y="424" class="box-sub">• Strict -maxwarn 0 &amp; manifest audit</text>
+
+  <!-- Core sub-box B -->
+  <rect x="384" y="298" width="312" height="142" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+  <text x="396" y="318" class="box-title">Zero-gmx Binary Parsers &amp; Linter</text>
+  <text x="396" y="336" class="mono">xtc.rs · dmtj.rs · edr.rs · topology_lint.rs</text>
+  <text x="396" y="356" class="box-sub">• Sparse .xtc XDR index + 72-B GMXF</text>
+  <text x="396" y="373" class="box-sub">• Variable-atom .dmtj v2 evaporation</text>
+  <text x="396" y="390" class="box-sub">• ENX v1–v5 .edr single/double reader</text>
+  <text x="396" y="407" class="box-sub">• #include / #ifdef / charge pre-flight</text>
+  <text x="396" y="424" class="box-sub">• Incremental md.log &amp; telemetry.jsonl</text>
+
+  <!-- Core sub-box C -->
+  <rect x="714" y="298" width="312" height="142" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.5"/>
+  <text x="726" y="318" class="box-title">Dual-Engine Ecosystem &amp; AutoTuner</text>
+  <text x="726" y="336" class="mono">ecosystem/* · autotuner.rs · ai_bridge.rs</text>
+  <text x="726" y="356" class="box-sub">• dynamol.run_bundle.v1 portable pack</text>
+  <text x="726" y="373" class="box-sub">• 4-stage SHA-256 provenance verifier</text>
+  <text x="726" y="390" class="box-sub">• sm_120 PTX check &amp; -pinoffset plan</text>
+  <text x="726" y="407" class="box-sub">• Equilibration Gatekeeper (EM/NVT/NPT)</text>
+  <text x="726" y="424" class="box-sub">• molnova.scene.v1 &amp; ecofig.style.v1</text>
+
+  <!-- Arrows Tier 2 -> Tier 3 -->
+  <line x1="155" y1="454" x2="155" y2="494" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="410" y1="454" x2="410" y2="494" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="670" y1="454" x2="670" y2="494" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="925" y1="454" x2="925" y2="494" stroke="#334155" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- TIER 3: External Engines & Outputs -->
+  <text x="36" y="484" class="tier">3. EXTERNAL MD ENGINES, HPC SCHEDULERS &amp; PUBLICATION DELIVERABLES</text>
+
+  <rect x="36" y="498" width="236" height="92" rx="7" fill="#FFFFFF" stroke="#0072B2" stroke-width="1.8"/>
+  <text x="48" y="520" class="box-title">GROMACS (gmx)</text>
+  <text x="48" y="540" class="box-sub">Local / WSL2 / Linux HPC</text>
+  <text x="48" y="558" class="box-sub">grompp -maxwarn 0 · mdrun</text>
+  <text x="48" y="576" class="box-sub">PLUMED · gmx_MMPBSA</text>
+
+  <rect x="293" y="498" width="236" height="92" rx="7" fill="#FFFFFF" stroke="#009E73" stroke-width="1.8"/>
+  <text x="305" y="520" class="box-title">DynaMol (dynamol)</text>
+  <text x="305" y="540" class="box-sub">GPU-Resident Evaporation</text>
+  <text x="305" y="558" class="box-sub">--evap-z · .dmtj · telemetry.jsonl</text>
+  <text x="305" y="576" class="box-sub">OPV Morphology &amp; KPM-TLT</text>
+
+  <rect x="550" y="498" width="236" height="92" rx="7" fill="#FFFFFF" stroke="#CC79A7" stroke-width="1.8"/>
+  <text x="562" y="520" class="box-title">HPC Schedulers</text>
+  <text x="562" y="540" class="box-sub">Slurm · SGE · PBS</text>
+  <text x="562" y="558" class="box-sub">BatchMode=yes · StrictHostKey</text>
+  <text x="562" y="576" class="box-sub">Allowlisted scp Pull (.bak)</text>
+
+  <rect x="807" y="498" width="237" height="92" rx="7" fill="#FFFFFF" stroke="#E69F00" stroke-width="1.8"/>
+  <text x="819" y="520" class="box-title">Publication Outputs</text>
+  <text x="819" y="540" class="box-sub">600 DPI PNG · True Vector SVG</text>
+  <text x="819" y="558" class="box-sub">CSV / LaTeX / Word Tables</text>
+  <text x="819" y="576" class="box-sub">MolNova 3D Offline AO Scene</text>
+</svg>
