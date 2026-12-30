@@ -1,31 +1,123 @@
+<div align="center">
+
+<br />
+
+<img src="src-tauri/icons/128x128@2x.png" width="84" height="84" alt="DynaMol-Studio" />
+
 # DynaMol-Studio
+
+**3.56 MB 原生 GROMACS + DynaMol 科研工作台、远端 HPC 零下载流式守护进程与 22 工具 Rust MCP 服务器。**
 
 [![CI](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml/badge.svg)](https://github.com/yangdw2024/DynaMol-Studio/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/yangdw2024/DynaMol-Studio)](https://github.com/yangdw2024/DynaMol-Studio/releases)
-[![Live Sandbox](https://img.shields.io/badge/在线沙盒预览-GitHub_Pages-009E73.svg)](https://yangdw2024.github.io/DynaMol-Studio/)
 [![npm](https://img.shields.io/npm/v/@yangdw2024/gromacs-studio)](https://www.npmjs.com/package/@yangdw2024/gromacs-studio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[English](README.md) | [中文说明](README_ZH.md) | [在线浏览器沙盒](https://yangdw2024.github.io/DynaMol-Studio/) | [完整使用说明书](docs/USER_MANUAL.md) | [验证与科学边界](docs/VALIDATION.md) | [JOSS 论文稿](paper/paper.md)
+**[项目官网](https://yangdw2024.github.io/DynaMol-Studio/)** &nbsp;·&nbsp; **[在线交互沙盒 →](https://yangdw2024.github.io/DynaMol-Studio/sandbox/)** &nbsp;·&nbsp; **[完整使用说明书](docs/USER_MANUAL.md)** &nbsp;·&nbsp; **[验证与科学边界](docs/VALIDATION.md)** &nbsp;·&nbsp; **[JOSS 论文稿](paper/paper.md)** &nbsp;·&nbsp; **[Agent SKILL.md](SKILL.md)**
 
-**DynaMol-Studio** 是下一代 `GROMACS + DynaMol` 双引擎分子动力学科研工作台、GPU 硬件自动调优中心、100% 桌面同构无头服务器守护进程（`gmx-studio-daemon`）、独立事务级溶剂蒸发工具（`gmx-studio-sa-delete`）与官方 22 工具 Rust MCP 服务器（`Tauri 2 + React 19 + Dockview + 3Dmol WebGL + ECharts 6 + Rust`），同时支持标准通用 GROMACS 工作流与 8 仓库有机光电（OPV/OSC）计算生态契约（`dynamol.run_bundle.v1`、`opv.qc_couplings.v1`、`telemetry.jsonl`、`ecofig.style.v1` 与 `molnova.scene.v1`）。
+<sub>
+<a href="README.md">English</a> ·
+<b>简体中文</b>
+</sub>
+
+<br /><br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/hero-light.svg" />
+  <img src="docs/assets/hero-dark.svg" width="900" alt="DynaMol-Studio 统一纯 Rust 内核架构：3.56 MB 桌面端、零下载 SSH 守护进程与 22 工具 MCP 服务器" />
+</picture>
+
+</div>
+
+<br />
+
+> 你不该为了看一眼超算上的 NPT 是否平衡，就把 20 GB 的 `.xtc` 轨迹拖回轻薄本；也不该在零散的 Shell 脚本里追查无记录的 `-maxwarn` 覆盖，或把不受控的终端权限直接交给 AI Agent。
+>
+> **DynaMol-Studio** 用同一套纯 Rust 科学内核（`gmx-core`，生产代码 `0 .unwrap()`）同时驱动 **3.56 MB** Tauri 2 桌面工作台、100% 同构无头 SSH 网页守护进程（`dynamol-daemon`）、独立事务级溶剂蒸发 CLI（`gmx-studio-sa-delete`）以及官方 **22 工具 Rust MCP 服务器**（`dynamol-mcp` / `gmx-mcp`），兼顾标准通用 GROMACS 流程与有机光电（OPV/OSC）双引擎生态。
 
 > **科学诚实声明**：进程退出码 `0` 仅表示外部命令运行结束，不代表力场、系综或平衡判据已通过科学验证；请务必核查 `.gro`、`md.log` 与收敛指标。
 
-![GROMACS Studio 功能演示动画](docs/images/demo_walkthrough.gif)
+<div align="center">
 
----
+![DynaMol-Studio 功能演示动画](docs/images/demo_walkthrough.gif)
 
-> **仓库更名说明**：本项目原名 `GROMACS-Studio`（npm 包名仍保持 `@yangdw2024/gromacs-studio` 兼容），旧 GitHub URL 会自动重定向，CLI（`gmx-mcp`、`gmx-studio-daemon`）100% 向后兼容。
+<sub>**更名说明**：原名 `GROMACS-Studio`（npm 包名保持 `@yangdw2024/gromacs-studio`），旧版 `gmx-mcp`、`gmx-studio-daemon` CLI 与 GitHub 链接 100% 向后兼容。</sub>
+
+</div>
+
+<br />
+
+## 快速开始
+
+让你的 AI Agent（Claude Code / Codex / Cursor / Gemini CLI）一句话自动安装配置 MCP：
+
+```text
+Read https://yangdw2024.github.io/DynaMol-Studio/SKILL.md and configure DynaMol-Studio MCP on this machine
+```
+
+或直接从 [GitHub Releases](https://github.com/yangdw2024/DynaMol-Studio/releases/latest) 下载原生安装包（全部二进制均提供 [`SHA256SUMS.txt`](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/SHA256SUMS.txt) 校验）：
+
+| 平台 | 桌面端工作台（Tauri 2） | 独立 MCP + 无头守护进程包 |
+| :--- | :--- | :--- |
+| **Windows** · 10 / 11 (x64) | [安装版 `.exe` (3.56 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio_0.5.0_x64-setup.exe) · [`.msi` (5.00 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio_0.5.0_x64_en-US.msi) | [windows-x64 `.zip` (5.04 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/dynamol-studio-mcp-v0.5.0-x86_64-pc-windows-msvc.zip) |
+| **macOS** · Apple Silicon / Intel | [arm64 `.dmg` (6.67 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio_0.5.0_aarch64.dmg) · [x64 `.dmg` (6.81 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio_0.5.0_x64.dmg) | [arm64 `.tar.gz` (5.21 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/dynamol-studio-mcp-v0.5.0-aarch64-apple-darwin.tar.gz) · [x64 `.tar.gz` (5.39 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/dynamol-studio-mcp-v0.5.0-x86_64-apple-darwin.tar.gz) |
+| **Linux** · Ubuntu / Debian / Fedora | [`.deb` (6.52 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio_0.5.0_amd64.deb) · [`.rpm` (6.53 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio-0.5.0-1.x86_64.rpm) · [`.AppImage`](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/DynaMol-Studio_0.5.0_amd64.AppImage) | [linux-x64 `.tar.gz` (5.81 MB)](https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.5.0/dynamol-studio-mcp-v0.5.0-x86_64-unknown-linux-gnu.tar.gz) |
+| **npm / npx**（自动校验 SHA-256） | — | `npx -y @yangdw2024/gromacs-studio` |
+
+<br />
+
+## 纯 Rust 内核性能基准
+
+即使本机**未安装 `gmx`**，也能以亚毫秒级延迟直读 `.edr`、索引 `.xtc`/`.dmtj` 并完成 `#ifdef` 拓扑净电荷体检：
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/bench-core-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/bench-core-light.svg" />
+  <img src="docs/assets/bench-core-dark.svg" width="900" alt="纯 Rust 科学内核可复现延迟基准" />
+</picture>
+</div>
+
+<details>
+<summary>查看完整基准数据（可运行 <code>cargo run --release -p gmx-core --example bench_core</code> 复现）</summary>
+
+| 纯 Rust 内核（`gmx-core`, `--release`） | 确定性测试样本 | 平均耗时 |
+| :--- | :--- | ---: |
+| HITL MDP 性能医生 + LCS Unified Diff | 未优化 NPT `.mdp` 体检与补丁生成 | **0.007 ms** |
+| `.dmtj` v2 `GMXF` 打包 + PBC 解包 | 单帧均值（1,000 → 505 原子，100 帧） | **0.057 ms** |
+| `.edr` ENX v5 解码 + 热力学序列提取 | 500 帧 × 5 项（45.1 KiB） | **0.388 ms** |
+| 拓扑 `#include`/`#ifdef` + 净电荷配平审计 | 1,000 原子（启用 `#ifdef POSRES`） | **1.170 ms** |
+| `.dmtj` v2 稀疏帧头索引 | 100 帧，1,000 → 505 原子（450.7 KiB） | **1.278 ms** |
+| 增量 `md.log` 遥测解析器 | 1,000 能量块（约 1 万行，289.1 KiB） | **3.134 ms** |
+
+</details>
+
+<br />
+
+## 能力对比
+
+| 核心能力 | **DynaMol-Studio** | 传统 CLI + VMD / PyMOL | CHARMM-GUI | 薄壳 Python GROMACS MCP |
+| :--- | :---: | :---: | :---: | :---: |
+| **原生桌面安装包体积** | **3.56–6.81 MB** (Tauri 2) | 100–500+ MB | 仅网页 | 无界面 |
+| **零本地 `gmx` 直读 `.edr`/`.xtc`** | **支持**（纯 Rust） | 依赖 `gmx` / 插件 | 不支持 | 依赖本地 `gmx` |
+| **远端 HPC 零下载流式查看** | **支持**（`ssh -N -L` 守护进程） | 手动 `scp` / X11 | 不支持 | 仅本地 / 容器 |
+| **`-maxwarn 0` 强制留痕审计** | **支持** | 手动 | 部分 | 不支持 |
+| **22 工具安全沙箱 MCP + HITL Diff** | **支持**（`RT-01`..`RT-22`） | 不支持 | 不支持 | 轻量命令封装 |
+| **出版级 600 DPI 出图 / LaTeX 表** | **支持**（ACS / Nature） | 需外部脚本 | 不支持 | 不支持 |
+| **力场参数化 / 膜体系搭建** | 不做（配合 CHARMM-GUI / ACPYPE） | 插件 | **行业标杆** | 不支持 |
+| **百万原子级光追 3D 渲染** | 导出至 `MolNova` / VMD | **行业标杆** | 不支持 | 不支持 |
+
+<br />
 
 ## 核心特性
 
 - **自由停靠无死面板**：基于 Dockview 实现任意分屏拖拽、一键布局预设（`模拟工作流` / `3D 结构检视` / `数据分析出图` / `自由双屏`）、最大化与独立浮窗。
-- **9 套主题 + 8 套字体 + Windows ClearType 保真**：3 套浅色（`科研纯白` / `暖纸护眼` / `清朗青白`）+ 6 套中性炭底暗色（`暗岩灰` / `北欧冰川` / `深空蓝` / `翡翠极光` / `日暮琥珀` / `曜石黑`），支持 `12–26px` 全站字号缩放与 Arial + 微软雅黑默认搭配。
-- **出版级 2D XVG 绘图与调参浮窗**：出图主题与暗色 UI 解耦（默认 `ACS 粗体` 纯白），支持 7 套文献配色（含 Okabe-Ito 色盲友好）、成对 `X/Y 轴反转`、右键呼出可拖拽缩放 `FloatingPlotCard`、`600 DPI PNG`、真矢量 `SVG` 与 `CSV / LaTeX / Word 三线表` 导出。
-- **零内存膨胀 3D 分子视口与 `.xtc` / 变原子 `.dmtj` 双格式二进制流式播放器**：支持 `球棍` / **`甘草棒 (Licorice 0.16Å)`** / `棍状` / `飘带` / `范德华球` / `线框`，纯 Rust 稀疏 XDR/`DMTJ` 帧头索引 + 72 字节 `GMXF` 二进制帧传输（原生支持 DynaMol `--evap-z` 旋涂薄膜蒸发变原子数轨迹与在盒原子实时消隐）、纯 Rust 零 `gmx` 直读单/双精度 `.edr` 二进制热力学曲线与 `#include`/`#ifdef` 拓扑净电荷配平预检。
-- **安全 MD 流程、链式 PBC 修复与事务级 SA 蒸发**：默认严格 `-maxwarn 0` 并留痕于 `simulation_manifest.json`；内置一键 3 步链式 PBC 修复（`whole -> nojump -> center + compact`）与外部小分子 `.itp` 安全并入 `.top`（防 `Invalid order for directive atomtypes`）；提供跨平台原生 `gmx-studio-sa-delete` 二进制 CLI。
-- **薄壳 Tauri + 统一 73 命令 RPC + 多作业并发 + 零下载 SSH 隧道与 HITL AI Diff**：78 行薄壳桌面端与 `dynamol-daemon` 100% 共享 `gmx_core::rpc` 分发引擎，支持跨目录最多 4 路并发作业（`MAX_CONCURRENT_JOBS = 4`）；内置 `ssh -N -L` 远端 HPC 零下载流式隧道生成器与人工确认 Unified Diff `.mdp` 补丁器（写入前自动 `.bak` 备份）；官方 22 工具 `dynamol-mcp` / `gmx-mcp` 完整对接 Codex / Claude / Gemini / Cursor。
+- **9 套主题 + 8 套字体 + Windows ClearType 保真**：3 套浅色 + 6 套中性炭底暗色主题，支持 `12–26px` 全站字号缩放与 Arial + 微软雅黑默认搭配。
+- **出版级 2D XVG 绘图与调参浮窗**：出图主题与暗色 UI 解耦（默认 `ACS 粗体` 纯白），支持 7 套文献配色（含 Okabe-Ito 色盲友好）、成对 `X/Y 轴反转`、右键呼出 `FloatingPlotCard`、`600 DPI PNG`、真矢量 `SVG` 与 `CSV / LaTeX / Word 三线表` 导出。
+- **零内存膨胀 3D 分子视口与 `.xtc` / 变原子 `.dmtj` 双格式流式播放器**：纯 Rust 稀疏 XDR/`DMTJ` 帧头索引 + 72 字节 `GMXF` 二进制帧传输、纯 Rust 零 `gmx` 直读单/双精度 `.edr` 热力学曲线与 `#include`/`#ifdef` 拓扑净电荷配平预检。
+- **安全 MD 流程、链式 PBC 修复与事务级 SA 蒸发**：默认严格 `-maxwarn 0` 并留痕于 `simulation_manifest.json`；一键 3 步链式 PBC 修复与小分子 `.itp` 安全并入 `.top`；提供跨平台原生 `gmx-studio-sa-delete` CLI。
+- **薄壳 Tauri + 统一 73 命令 RPC + 多作业并发 + 零下载 SSH 隧道**：91 行薄壳桌面端与 `dynamol-daemon` 100% 共享 `gmx_core::rpc`，支持最多 4 路并发作业、强制 256-bit CSPRNG Token 与 `--workspace-root` 沙箱，一键切换 `Standard GROMACS` 与 `OPV Ecosystem` 视图。
 
 ## 全功能截图展示
 
@@ -36,22 +128,25 @@
 | ![XVG Floating Card](docs/images/03_xvg_acs_floatcard.png) | ![Emerald Theme](docs/images/04_theme_emerald.png) |
 | **GROMACS 全命令库 (90+)** | **AI Agent · MCP 工作室** |
 | ![Omni Commands](docs/images/05_omni_commands.png) | ![MCP Studio](docs/images/09_mcp_studio.png) |
-| **增强采样 / PLUMED** | **MMPBSA 自由能 / 脚本与 SLURM** |
-| ![PLUMED](docs/images/06_sampling_plumed.png) | ![Script SLURM](docs/images/08_script_slurm.png) |
 
-## 快速开始
+<details>
+<summary><b>从源码构建与运行完整验证套件</b></summary>
 
 ```bash
-npm ci
-npm run build
+npm ci && npm test && npm run build
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 python -m unittest discover -s tests -p "test_*.py" -v
 npm run tauri dev
 ```
 
-更多说明请查阅：[完整使用说明书 (docs/USER_MANUAL.md)](docs/USER_MANUAL.md) · [验证与边界 (docs/VALIDATION.md)](docs/VALIDATION.md) · [更新日志 (CHANGELOG.md)](CHANGELOG.md)。
+</details>
 
-## 开源许可
+<div align="center">
 
-MIT License · Copyright (c) 2024–2026 `yangdw2024`。
+<sub>
+<a href="LICENSE">MIT License</a> · <a href="SECURITY.md">安全策略</a> · <a href="THIRD_PARTY_LICENSES.md">第三方许可</a> · <a href="FAILURE_LEDGER.md">红队回归台账</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="CITATION.cff">引用信息</a><br />
+Copyright (c) 2024–2026 <a href="https://github.com/yangdw2024">yangdw2024</a>
+</sub>
+
+</div>

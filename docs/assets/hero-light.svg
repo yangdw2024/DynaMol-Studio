@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" role="img" aria-label="DynaMol-Studio unified pure-Rust architecture (light)">
+  <defs>
+    <linearGradient id="bgL" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eff6ff"/>
+    </linearGradient>
+    <linearGradient id="accentL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2563eb"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+  </defs>
+  <rect width="900" height="320" rx="16" fill="url(#bgL)" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="450" y="42" text-anchor="middle" fill="#0f172a" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="22" font-weight="800">One Pure-Rust Scientific Core · Three Synchronized Surfaces</text>
+  <text x="450" y="66" text-anchor="middle" fill="#475569" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">Zero-gmx .edr/.xtc/.dmtj decoding · -maxwarn 0 audit · 73 unified RPCs · 0 .unwrap() in production</text>
+
+  <!-- 3 Surface Cards -->
+  <rect x="36" y="92" width="256" height="104" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="54" y="120" fill="#2563eb" font-family="JetBrains Mono,Consolas,monospace" font-size="12" font-weight="700">DESKTOP · TAURI 2</text>
+  <text x="54" y="144" fill="#0f172a" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">3.56 MB Native App</text>
+  <text x="54" y="166" fill="#475569" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Dockview · 3Dmol WebGL · ECharts 6</text>
+  <text x="54" y="184" fill="#059669" font-family="JetBrains Mono,Consolas,monospace" font-size="11">Win 3.56 MB · macOS 6.67 MB · Linux 6.52 MB</text>
+
+  <rect x="322" y="92" width="256" height="104" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="340" y="120" fill="#059669" font-family="JetBrains Mono,Consolas,monospace" font-size="12" font-weight="700">REMOTE HPC · SSH TUNNEL</text>
+  <text x="340" y="144" fill="#0f172a" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">Zero-Download Daemon</text>
+  <text x="340" y="166" fill="#475569" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Stream 20 GB remote .xtc/.edr via ssh -N -L</text>
+  <text x="340" y="184" fill="#2563eb" font-family="JetBrains Mono,Consolas,monospace" font-size="11">256-bit CSPRNG Token · Workspace Sandbox</text>
+
+  <rect x="608" y="92" width="256" height="104" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+  <text x="626" y="120" fill="#7c3aed" font-family="JetBrains Mono,Consolas,monospace" font-size="12" font-weight="700">AI AGENTS · STDIO MCP</text>
+  <text x="626" y="144" fill="#0f172a" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">22-Tool Rust MCP Server</text>
+  <text x="626" y="166" fill="#475569" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Claude · Codex · Cursor · Gemini CLI</text>
+  <text x="626" y="184" fill="#7c3aed" font-family="JetBrains Mono,Consolas,monospace" font-size="11">HITL MDP Diff · 22 Red-Team Guards (RT-01..22)</text>
+
+  <!-- Core Bar -->
+  <rect x="36" y="220" width="828" height="72" rx="12" fill="#ffffff" stroke="url(#accentL)" stroke-width="1.6"/>
+  <text x="58" y="248" fill="#0f172a" font-family="JetBrains Mono,Consolas,monospace" font-size="14" font-weight="700">crates/gmx-core (Pure Rust · 17k+ LOC · MIT)</text>
+  <text x="58" y="272" fill="#334155" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5">.edr ENX v1-v5 (0.388 ms)  ·  .xtc/.dmtj GMXF Stream (0.057 ms/frame)  ·  #ifdef Topology Linter  ·  GPU AutoTuner  ·  GROMACS + DynaMol</text>
+</svg>

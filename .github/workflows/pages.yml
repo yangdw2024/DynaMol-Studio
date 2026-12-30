@@ -1,10 +1,14 @@
-name: Deploy Live Sandbox to GitHub Pages
+name: Deploy Landing Page & Live Sandbox to GitHub Pages
 
 on:
   push:
     branches: [main]
     paths:
       - "src/**"
+      - "site/**"
+      - "docs/images/**"
+      - "docs/assets/**"
+      - "SKILL.md"
       - "index.html"
       - "package.json"
       - "package-lock.json"
@@ -37,15 +41,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build static browser preview sandbox for GitHub Pages
+      - name: Build static browser preview sandbox under /sandbox/
         env:
-          VITE_BASE: /DynaMol-Studio/
+          VITE_BASE: /DynaMol-Studio/sandbox/
         run: npm run build
+
+      - name: Assemble Pages bundle (landing page + /sandbox/ + assets + SKILL.md)
+        run: |
+          rm -rf pages_out
+          mkdir -p pages_out/sandbox pages_out/images pages_out/assets
+          cp site/index.html pages_out/index.html
+          cp SKILL.md pages_out/SKILL.md
+          cp -r dist/* pages_out/sandbox/
+          cp -r docs/images/* pages_out/images/
+          cp -r docs/assets/* pages_out/assets/
+          cp src-tauri/icons/128x128@2x.png pages_out/assets/logo.png
+          touch pages_out/.nojekyll
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: pages_out
 
   deploy:
     environment:

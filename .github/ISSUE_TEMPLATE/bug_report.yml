@@ -1,0 +1,38 @@
+name: Bug Report
+description: Report a bug in the desktop app, headless daemon, or MCP server
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Affected Surface
+      options:
+        - Desktop App (Tauri 2)
+        - Headless Web Daemon (gmx-studio-daemon)
+        - MCP Server (gmx-mcp / dynamol-mcp)
+        - Pure-Rust Parser (.edr / .xtc / .dmtj / topology)
+        - Remote SSH / HPC Tunnel
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: OS, DynaMol-Studio version, and GROMACS version (if applicable)
+      placeholder: "Windows 11 / Ubuntu 22.04 · v0.5.0 · GROMACS 2025.4"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Include minimal sanitized inputs (never paste private SSH keys, hostnames, or API tokens).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
