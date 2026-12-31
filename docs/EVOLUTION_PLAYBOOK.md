@@ -64,3 +64,28 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign A3**: Modularize `src/App.tsx` (1,284 lines) into dedicated workspace/layout/command hooks and subcomponents with Vitest tests and modularity guards.
   - **Campaign B1**: Harden `crates/gmx-mcp/src/bin/gmx-studio-daemon.rs` (658 lines) HTTP/1.1 streaming & boundary handling + `ai_bridge.rs` regression tests.
   - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, protein-ligand presets, JOSS `paper/paper.md` alignment).
+
+---
+
+## Run #3 — Campaign B1: `gmx-studio-daemon.rs` HTTP/1.1 Hardening & Live Async Loopback Test Suite
+- **Date**: 2026-12-30
+- **Baseline HEAD**: `6167172` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (local `doubao` monthly quota exhausted; `codex` model config invalid)
+- **Diagnosis**:
+  - `crates/gmx-mcp/src/bin/gmx-studio-daemon.rs` (658 lines) had **0 unit or integration tests** and parsed raw HTTP/1.1 requests with minimal framing checks: no header-size cap (`431`), no rejection of `Transfer-Encoding` (`501`) or duplicate `Content-Length`/`Host` headers (`400`) to block CL.TE/TE.CL request smuggling, oversized bodies returned `400` instead of `413 Payload Too Large`, and responses lacked `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+- **Implementation Summary**:
+  - Added `MAX_HTTP_HEADER_BYTES` (`64 KiB`) cap returning `431 Request Header Fields Too Large` during streaming header reads.
+  - Extracted pure `parse_http_headers` + `HeaderParseError` validator: enforces `HTTP/1.x` request line, rejects `Transfer-Encoding` with `501 Not Implemented`, rejects duplicate or non-numeric `Content-Length` and duplicate `Host` with `400 Bad Request`, uses `checked_add` for total request sizing, and returns `413 Payload Too Large` on oversized bodies.
+  - Upgraded `write_http` with full status reasons (`413`, `431`, `501`) and security response headers (`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`) while preserving all existing contract guards (`constant_time_eq`, `sec-fetch-site`, `Unsupported Media Type`, `allow_shell_scripts`).
+  - Added `#[cfg(test)] mod tests` with **10 unit & live async loopback `TcpListener` tests** covering constant-time auth comparison, origin/host validation, MIME mapping, percent/query decoding, smuggling & malformed header rejection, `/api/health` + DNS-rebinding guards, `/api/invoke` auth/`Content-Type`/RPC roundtrip (`list_opv_workflow_templates_cmd`), static file serving + path-traversal blocking, and live `501`/`400`/`413`/`431` boundary responses.
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **109/109 passed** (`gmx-core` 58 + `hardening_matrix` 34 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **100/100 passed** (3 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,284 modules, 5.51s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **15/15 passed**
+- **Next Milestone Queue**:
+  - **Campaign A3**: Modularize `src/App.tsx` (1,284 lines) into dedicated workspace/layout/command hooks and subcomponents with Vitest tests and modularity guards.
+  - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, protein-ligand presets, JOSS `paper/paper.md` alignment).
+
