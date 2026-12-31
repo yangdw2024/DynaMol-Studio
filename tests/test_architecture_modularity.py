@@ -176,6 +176,41 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"ServerChannel production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_xvg_analyzer_panel_modularized(self):
+        panel_path = REPO_ROOT / "src" / "panels" / "XvgAnalyzerPanel.tsx"
+        panel_text = panel_path.read_text(encoding="utf-8")
+        panel_lines = len(panel_text.splitlines())
+        self.assertLessEqual(
+            panel_lines,
+            380,
+            f"src/panels/XvgAnalyzerPanel.tsx must stay a slim orchestrator (got {panel_lines} lines)",
+        )
+        self.assertNotIn("Math.min(...", panel_text)
+        self.assertNotIn("Math.max(...", panel_text)
+
+        xvg_dir = REPO_ROOT / "src" / "panels" / "xvgAnalyzer"
+        required = [
+            xvg_dir / "xvgPlotHelpers.ts",
+            xvg_dir / "XvgToolbar.tsx",
+            xvg_dir / "XvgStatsAndControls.tsx",
+            xvg_dir / "__tests__" / "xvgPlotHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized xvgAnalyzer module: {module.name}")
+
+        for module in xvg_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            text = module.read_text(encoding="utf-8")
+            cnt = len(text.splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"XvgAnalyzer production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+            self.assertNotIn("Math.min(...", text)
+            self.assertNotIn("Math.max(...", text)
+
 
 if __name__ == "__main__":
     unittest.main()

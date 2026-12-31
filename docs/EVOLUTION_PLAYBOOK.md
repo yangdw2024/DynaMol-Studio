@@ -229,6 +229,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D1**: Modularize `src/panels/XvgAnalyzerPanel.tsx` (769 lines) & harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage.
   - **Campaign D2**: Modularize `src/tabs/McpStudioTab.tsx` (871 lines) or `src/panels/DualEngineEcosystemPanel.tsx` (871 lines) with Vitest & architecture guards.
 
+---
+
+## Run #9 — Campaign D1: `XvgAnalyzerPanel.tsx` Modularization, Safe Stats Loop & Publication Plot Regression Guard
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `847d893` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (`codex` ChatGPT usage window resets at 11:53 AM; local `doubao` monthly quota exhausted)
+- **Diagnosis**:
+  - `src/panels/XvgAnalyzerPanel.tsx` (**770 lines**) mixed workspace file loading, zoomed equilibrium statistics, ECharts option assembly, offscreen 600 DPI PNG / editable SVG export, toolbar chips, statistics strip, and the floating publication controls drawer.
+  - Concrete runtime hazard found at lines 155–156: `Math.min(...ys)` / `Math.max(...ys)` risked V8 call-stack overflow on large trajectory/XVG arrays.
+- **Implementation Summary**:
+  - Slimmed `src/panels/XvgAnalyzerPanel.tsx` from **770 lines** to **367 lines** (`-52.3%` LOC) while preserving all 10 publication plotting contract identifiers (`renderToSVGString`, `pixelRatio: 4`, `fontWeight: 700`, `borderWidth: 1.8`, `reverseX`, `reverseY`, `FloatingPlotCard`, `buildStatsCsv`, `buildStatsLatexTable`, `buildStatsWordThreeLineHtml`).
+  - Extracted 3 focused production modules under `src/panels/xvgAnalyzer/` (all `<= 380` lines, zero legacy `bg-slate-*` / `uppercase` classes):
+    - `xvgPlotHelpers.ts` (376 lines): `joinPath`, `formatZoomRangeLabel`, `computeZoomedSeriesStats` (explicit `for`-loop min/max + NaN/Infinity filtering), `buildXvgChartOption`, `resolveOffscreenChartSize`, `withOffscreenChartContainer`, `triggerDataUrlDownload`, `pickJsonFileText`, and `TRANSPARENT_CHECKERBOARD_STYLE`.
+    - `XvgToolbar.tsx` (129 lines): Workspace XVG/EDR/CSV file chips, open/controls/clear actions, SVG & 600 DPI PNG export triggers.
+    - `XvgStatsAndControls.tsx` (227 lines): `XvgStatsStrip` live equilibrium statistics bar and `XvgControlsDrawer` (theme preset, scientific palette, axis/reverse-axis toggles, 1:1 physical print size, `ecofig.style.v1` JSON import/export, CSV/LaTeX/Word three-line table exports).
+  - Added 7 Vitest unit tests in `src/panels/xvgAnalyzer/__tests__/xvgPlotHelpers.test.ts` (142 lines), including a **150,000-point trajectory stress test** verifying zero stack overflow, NaN/Infinity filtering, multi-file series prefixing & palette wrapping, ECharts option overrides (`fontWeight: 700`, `borderWidth: 1.8`, reverse axes, `transparent_ink`, `includeDataZoom`), and offscreen PNG/SVG print sizing.
+  - Added `test_xvg_analyzer_panel_modularized` in `tests/test_architecture_modularity.py` enforcing `XvgAnalyzerPanel.tsx <= 380` lines, all production submodules `<= 380` lines, and zero `Math.min(...` / `Math.max(...` spread calls.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **121/121 passed** (7 test files, +7 new tests)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,298 modules, 5.11s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **18/18 passed** (`test_xvg_analyzer_panel_modularized` & `test_publication_plotting_palettes_presets_and_exports` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **129/129 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign D2**: Modularize `src/tabs/McpStudioTab.tsx` (871 lines) or `src/panels/DualEngineEcosystemPanel.tsx` (871 lines) with Vitest & architecture guards (re-engaging `codex` `gpt-5.6-luna` once the 11:53 AM window resets).
+  - **Campaign D3**: Harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage (malformed Grace directives, mixed precision, huge-file streaming bounds).
+
 
 
 

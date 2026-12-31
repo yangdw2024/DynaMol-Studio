@@ -1,21 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
-import {
-  Download,
-  FileSpreadsheet,
-  FolderOpen,
-  LineChart,
-  Plus,
-  SlidersHorizontal,
-  Trash2,
-} from "lucide-react";
-import type { ThemeMode, WorkspaceOverview, XvgData } from "../types/gromacs";
+import type { ThemeMode, WorkspaceOverview } from "../types/gromacs";
 import { parseXvg, pickFile } from "../services/tauriBridge";
 import { FloatingPlotCard } from "../components/FloatingPlotCard";
 import {
   CHART_PRESETS,
-  PRINT_DIMENSIONS,
-  PUBLICATION_FONT,
   SCIENTIFIC_PALETTES,
   buildEcofigStyleJson,
   buildStatsCsv,
@@ -27,11 +16,23 @@ import {
   type PaletteId,
   type PrintSizeId,
 } from "../utils/chartTheme";
-
-interface LoadedXvg {
-  fileName: string;
-  data: XvgData;
-}
+import {
+  TRANSPARENT_CHECKERBOARD_STYLE,
+  buildXvgChartOption,
+  computeZoomedSeriesStats,
+  formatZoomRangeLabel,
+  joinPath,
+  pickJsonFileText,
+  resolveOffscreenChartSize,
+  triggerDataUrlDownload,
+  withOffscreenChartContainer,
+  type LoadedXvg,
+} from "./xvgAnalyzer/xvgPlotHelpers";
+import { XvgToolbar } from "./xvgAnalyzer/XvgToolbar";
+import {
+  XvgControlsDrawer,
+  XvgStatsStrip,
+} from "./xvgAnalyzer/XvgStatsAndControls";
 
 interface XvgAnalyzerPanelProps {
   workDir: string;
@@ -41,11 +42,10 @@ interface XvgAnalyzerPanelProps {
   onLog: (stream: "stdout" | "stderr" | "system", text: string) => void;
 }
 
-function joinPath(dir: string, file: string): string {
-  if (!file) return dir;
-  if (/^[a-zA-Z]:[\\/]/.test(file) || file.startsWith("/")) return file;
-  return `${dir.replace(/[\\/]+$/, "")}/${file}`;
-}
+const PUBLICATION_CHART_OVERRIDES = {
+  fontWeight: 700,
+  borderWidth: 1.8,
+} as const;
 
 export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   workDir,
@@ -123,52 +123,10 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
     }
   }, [xvgFiles.join(",")]);
 
-  const stats = useMemo(() => {
-    const rows: Array<{
-      name: string;
-      count: number;
-      mean: number;
-      sd: number;
-      min: number;
-      max: number;
-      color: string;
-    }> = [];
-    let colorIdx = 0;
-
-    for (const item of loaded) {
-      for (const s of item.data.series) {
-        const pts = s.points;
-        if (pts.length === 0) continue;
-        const startIdx = Math.floor((pts.length - 1) * (zoomRange[0] / 100));
-        const endIdx = Math.max(
-          startIdx + 1,
-          Math.ceil((pts.length - 1) * (zoomRange[1] / 100)) + 1
-        );
-        const slice = pts.slice(startIdx, endIdx);
-        const ys = slice.map((p) => p[1]).filter((v) => Number.isFinite(v));
-        if (ys.length === 0) continue;
-        const n = ys.length;
-        const mean = ys.reduce((a, b) => a + b, 0) / n;
-        const variance =
-          ys.reduce((acc, v) => acc + (v - mean) * (v - mean), 0) / n;
-        const sd = Math.sqrt(variance);
-        const min = Math.min(...ys);
-        const max = Math.max(...ys);
-
-        rows.push({
-          name: loaded.length > 1 ? `${item.fileName} · ${s.label}` : s.label,
-          count: n,
-          mean,
-          sd,
-          min,
-          max,
-          color: activeColors[colorIdx % activeColors.length],
-        });
-        colorIdx++;
-      }
-    }
-    return rows;
-  }, [loaded, zoomRange, activeColors]);
+  const stats = useMemo(
+    () => computeZoomedSeriesStats(loaded, zoomRange, activeColors),
+    [loaded, zoomRange, activeColors]
+  );
 
   useEffect(() => {
     const el = chartDivRef.current;
@@ -195,151 +153,25 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
     };
   }, []);
 
-  const buildChartOption = (includeDataZoom: boolean): echarts.EChartsOption => {
-    const { bg, textColor, axisColor, splitColor, fontWeight, titleWeight, spineWidth, lineWidth, fontScale } = preset;
-    const series: echarts.SeriesOption[] = [];
-    let colorIdx = 0;
-    for (const item of loaded) {
-      for (const s of item.data.series) {
-        const lineColor = activeColors[colorIdx % activeColors.length];
-        series.push({
-          name: loaded.length > 1 ? `${item.fileName} · ${s.label}` : s.label,
-          type: "line",
-          smooth,
-          showSymbol: false,
-          sampling: "lttb",
-          lineStyle: {
-            width: lineWidth,
-            color: lineColor,
-          },
-          itemStyle: { color: lineColor },
-          data: s.points,
-        });
-        colorIdx++;
-      }
-    }
-
-    const first = loaded[0]?.data;
-    const axisCommon = {
-      type: "value" as const,
-      nameLocation: "middle" as const,
-      nameTextStyle: {
-        color: textColor,
-        fontFamily: PUBLICATION_FONT,
-        fontSize: Math.round(12 * fontScale),
-        fontWeight: 700,
-      },
-      axisLine: {
-        show: true,
-        onZero: false,
-        lineStyle: { color: axisColor, width: spineWidth },
-      },
-      axisTick: {
-        show: true,
-        inside: true,
-        length: 5.5,
-        lineStyle: { color: axisColor, width: Math.max(1.2, spineWidth - 0.2) },
-      },
-      minorTick: {
-        show: true,
-        splitNumber: 2,
-        length: 3.2,
-        lineStyle: { color: axisColor, width: Math.max(1.0, spineWidth - 0.6) },
-      },
-      axisLabel: {
-        color: textColor,
-        fontFamily: PUBLICATION_FONT,
-        fontSize: Math.round(11 * fontScale),
-        fontWeight,
-      },
-      splitLine: {
-        show: showGrid,
-        lineStyle: { color: splitColor, type: "dotted" as const, width: 0.8 },
-      },
-      scale: true,
-    };
-
-    return {
-      backgroundColor: bg === "transparent" ? undefined : bg,
-      animation: includeDataZoom,
-      animationDuration: includeDataZoom ? 200 : 0,
-      textStyle: { fontFamily: PUBLICATION_FONT },
-      title: {
-        text:
-          loaded.length === 1
-            ? first?.title || loaded[0].fileName
-            : loaded.length > 1
-            ? `多曲线对比 (${loaded.map((l) => l.fileName).join(" + ")})`
-            : "请选择工作区 .xvg 文件开始分析（右键图表打开出版级调参浮窗）",
-        left: "center",
-        top: 10,
-        textStyle: {
-          color: textColor,
-          fontFamily: PUBLICATION_FONT,
-          fontSize: Math.round(13.5 * fontScale),
-          fontWeight: titleWeight,
-        },
-      },
-      tooltip: includeDataZoom
-        ? {
-            trigger: "axis",
-            axisPointer: { type: "cross" },
-          }
-        : undefined,
-      legend: {
-        top: 34,
-        right: 28,
-        borderWidth: 0,
-        backgroundColor: "transparent",
-        textStyle: {
-          color: textColor,
-          fontFamily: PUBLICATION_FONT,
-          fontSize: 11,
-          fontWeight: 600,
-        },
-      },
-      grid: {
-        show: originBox,
-        borderColor: axisColor,
-        borderWidth: 1.8,
-        left: 74,
-        right: 26,
-        top: 66,
-        bottom: includeDataZoom ? 74 : 54,
-      },
-      xAxis: {
-        ...axisCommon,
-        inverse: reverseX,
-        name: first?.x_label || "Time (ps)",
-        nameGap: 28,
-      },
-      yAxis: {
-        ...axisCommon,
-        inverse: reverseY,
-        name: first?.y_label || "Value",
-        nameGap: 52,
-      },
-      dataZoom: includeDataZoom
-        ? [
-            { type: "inside", start: zoomRange[0], end: zoomRange[1] },
-            {
-              type: "slider",
-              height: 18,
-              bottom: 10,
-              start: zoomRange[0],
-              end: zoomRange[1],
-              borderColor: splitColor,
-            },
-          ]
-        : undefined,
-      series,
-    };
-  };
+  const buildCurrentOption = (includeDataZoom: boolean) =>
+    buildXvgChartOption({
+      loaded,
+      chartPreset,
+      activeColors,
+      smooth,
+      originBox,
+      showGrid,
+      reverseX,
+      reverseY,
+      zoomRange,
+      includeDataZoom,
+      overrides: PUBLICATION_CHART_OVERRIDES,
+    });
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    chart.setOption(buildChartOption(true), true);
+    chart.setOption(buildCurrentOption(true), true);
   }, [loaded, smooth, originBox, showGrid, reverseX, reverseY, chartPreset, paletteId, theme]);
 
   const handleExportPng = () => {
@@ -352,69 +184,58 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         pixelRatio: 4,
         backgroundColor: bgOut,
       });
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `gromacs_publication_${chartPreset}_${Date.now()}.png`;
-      a.click();
+      triggerDataUrlDownload(url, `gromacs_publication_${chartPreset}_${Date.now()}.png`);
       onLog("system", `已导出 600 DPI PNG (${preset.label})`);
       return;
     }
-    const dim = PRINT_DIMENSIONS[printSizeId];
-    const container = document.createElement("div");
-    container.style.position = "fixed";
-    container.style.left = "-9999px";
-    container.style.top = "-9999px";
-    container.style.width = `${Math.round(dim.widthIn * 96)}px`;
-    container.style.height = `${Math.round(dim.heightIn * 96)}px`;
-    document.body.appendChild(container);
-    let offChart: echarts.ECharts | null = null;
-    try {
-      offChart = echarts.init(container, undefined, { renderer: "canvas" });
-      offChart.setOption(buildChartOption(false), true);
-      const url = offChart.getDataURL({
-        type: "png",
-        pixelRatio: dim.dpi / 96,
-        backgroundColor: bgOut,
-      });
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `ecofig_${dim.widthIn}x${dim.heightIn}in_600dpi_${chartPreset}.png`;
-      a.click();
-      onLog("system", `已按 1:1 物理尺寸 (${dim.widthIn}×${dim.heightIn} in @ 600 DPI) 导出 PNG`);
-    } finally {
-      offChart?.dispose();
-      document.body.removeChild(container);
-    }
+
+    const size = resolveOffscreenChartSize(printSizeId, "png");
+    withOffscreenChartContainer(size.widthPx, size.heightPx, (container) => {
+      let offChart: echarts.ECharts | null = null;
+      try {
+        offChart = echarts.init(container, undefined, { renderer: "canvas" });
+        offChart.setOption(buildCurrentOption(false), true);
+        const url = offChart.getDataURL({
+          type: "png",
+          pixelRatio: size.pixelRatio,
+          backgroundColor: bgOut,
+        });
+        triggerDataUrlDownload(
+          url,
+          `ecofig_${size.widthIn}x${size.heightIn}in_600dpi_${chartPreset}.png`
+        );
+        onLog(
+          "system",
+          `已按 1:1 物理尺寸 (${size.widthIn}×${size.heightIn} in @ 600 DPI) 导出 PNG`
+        );
+      } finally {
+        offChart?.dispose();
+      }
+    });
   };
 
   const handleExportSvg = () => {
     if (loaded.length === 0) return;
-    const dim = PRINT_DIMENSIONS[printSizeId];
-    const container = document.createElement("div");
-    container.style.position = "fixed";
-    container.style.left = "-9999px";
-    container.style.top = "-9999px";
-    container.style.width = printSizeId === "screen_auto" ? "960px" : `${Math.round(dim.widthIn * 96)}px`;
-    container.style.height = printSizeId === "screen_auto" ? "580px" : `${Math.round(dim.heightIn * 96)}px`;
-    document.body.appendChild(container);
-    let svgChart: echarts.ECharts | null = null;
-    try {
-      svgChart = echarts.init(container, undefined, { renderer: "svg" });
-      svgChart.setOption(buildChartOption(false), true);
-      const svgStr = svgChart.renderToSVGString();
-      triggerTextDownload(
-        `gromacs_publication_${chartPreset}_${Date.now()}.svg`,
-        svgStr,
-        "image/svg+xml;charset=utf-8"
-      );
-      onLog("system", `已导出可编辑矢量图 SVG (${preset.label})`);
-    } finally {
-      svgChart?.dispose();
-      document.body.removeChild(container);
-    }
+    const size = resolveOffscreenChartSize(printSizeId, "svg");
+    withOffscreenChartContainer(size.widthPx, size.heightPx, (container) => {
+      let svgChart: echarts.ECharts | null = null;
+      try {
+        svgChart = echarts.init(container, undefined, { renderer: "svg" });
+        svgChart.setOption(buildCurrentOption(false), true);
+        const svgStr = svgChart.renderToSVGString();
+        triggerTextDownload(
+          `gromacs_publication_${chartPreset}_${Date.now()}.svg`,
+          svgStr,
+          "image/svg+xml;charset=utf-8"
+        );
+        onLog("system", `已导出可编辑矢量图 SVG (${preset.label})`);
+      } finally {
+        svgChart?.dispose();
+      }
+    });
   };
 
-  const rangeLabel = `${Math.round(zoomRange[0])}%–${Math.round(zoomRange[1])}%`;
+  const rangeLabel = formatZoomRangeLabel(zoomRange);
 
   const handleBrowseXvg = async () => {
     const picked = await pickFile({
@@ -441,14 +262,8 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   };
 
   const handleImportEcofigJson = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,application/json";
-    input.onchange = async () => {
-      const f = input.files?.[0];
-      if (!f) return;
-      try {
-        const text = await f.text();
+    pickJsonFileText(
+      (text) => {
         const cfg = parseEcofigStyleJson(text);
         setChartPreset(cfg.presetId);
         setPaletteId(cfg.paletteId);
@@ -457,139 +272,45 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         setShowGrid(cfg.showGrid);
         setSmooth(cfg.smooth);
         onLog("system", `已导入 ecofig.style.v1 样式 (${cfg.presetId} / ${cfg.paletteId})`);
-      } catch (err) {
-        onLog("stderr", `解析 ecofig.style.v1 JSON 失败: ${err}`);
-      }
-    };
-    input.click();
+      },
+      (err) => onLog("stderr", `解析 ecofig.style.v1 JSON 失败: ${err}`)
+    );
+  };
+
+  const handleExportCsv = () => {
+    triggerTextDownload(`gromacs_stats_${Date.now()}.csv`, buildStatsCsv(stats, rangeLabel), "text/csv;charset=utf-8");
+    onLog("system", "已导出统计表格 CSV");
+  };
+  const handleExportLatex = () => {
+    triggerTextDownload(`gromacs_stats_${Date.now()}.tex`, buildStatsLatexTable(stats, rangeLabel), "text/plain;charset=utf-8");
+    onLog("system", "已导出 LaTeX 三线表 (.tex)");
+  };
+  const handleExportWord = () => {
+    triggerTextDownload(`gromacs_stats_${Date.now()}.doc`, buildStatsWordThreeLineHtml(stats, rangeLabel), "application/msword;charset=utf-8");
+    onLog("system", "已导出 Word 三线表 (.doc)");
   };
 
   return (
     <div className="gmx-panel flex flex-col overflow-hidden">
-      {/* Compact Primary Toolbar */}
-      <div
-        className="px-3 py-2 flex flex-wrap items-center gap-2 shrink-0"
-        style={{
-          borderBottom: "1px solid var(--border-subtle)",
-          backgroundColor: "var(--bg-subtle)",
+      <XvgToolbar
+        xvgFiles={xvgFiles}
+        loaded={loaded}
+        controlsOpen={controlsOpen}
+        onToggleFile={(f, active) => {
+          if (active) {
+            setLoaded((prev) => prev.filter((item) => item.fileName !== f));
+          } else {
+            loadOneFile(f, true);
+          }
         }}
-      >
-        <div className="flex items-center gap-1.5">
-          <LineChart className="w-4 h-4 shrink-0" style={{ color: "var(--ok)" }} />
-          <span className="text-xs font-semibold whitespace-nowrap">XVG 出版级绘图</span>
-        </div>
+        onBrowseXvg={handleBrowseXvg}
+        onToggleControls={() => setControlsOpen((v) => !v)}
+        onClearAll={() => setLoaded([])}
+        onExportSvg={handleExportSvg}
+        onExportPng={handleExportPng}
+      />
 
-        <div className="flex flex-wrap items-center gap-1">
-          {xvgFiles.map((f) => {
-            const active = loaded.some((l) => l.fileName === f);
-            return (
-              <button
-                key={f}
-                type="button"
-                onClick={() => {
-                  if (active) {
-                    setLoaded((prev) => prev.filter((item) => item.fileName !== f));
-                  } else {
-                    loadOneFile(f, true);
-                  }
-                }}
-                className="gmx-btn gmx-btn-sm font-mono text-[11px] whitespace-nowrap"
-                style={
-                  active
-                    ? {
-                        backgroundColor: "var(--accent-soft)",
-                        borderColor: "var(--accent)",
-                        color: "var(--accent)",
-                      }
-                    : undefined
-                }
-              >
-                <Plus className="w-3 h-3" />
-                {f}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="ml-auto flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={handleBrowseXvg} className="gmx-btn gmx-btn-sm">
-            <FolderOpen className="w-3.5 h-3.5" />
-            打开 XVG
-          </button>
-          <button
-            type="button"
-            onClick={() => setControlsOpen((v) => !v)}
-            className="gmx-btn gmx-btn-sm"
-            style={
-              controlsOpen
-                ? { borderColor: "var(--accent)", color: "var(--accent)", backgroundColor: "var(--accent-soft)" }
-                : undefined
-            }
-            title="打开可拖拽调参浮窗（也可右键图表呼出）"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            调参浮窗
-          </button>
-          {loaded.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setLoaded([])}
-              className="gmx-btn gmx-btn-sm"
-              title="清空当前画布"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleExportSvg}
-            disabled={loaded.length === 0}
-            className="gmx-btn gmx-btn-sm"
-            title="导出科研可编辑矢量 SVG"
-          >
-            <Download className="w-3.5 h-3.5" />
-            SVG
-          </button>
-          <button
-            type="button"
-            onClick={handleExportPng}
-            disabled={loaded.length === 0}
-            className="gmx-btn gmx-btn-sm gmx-btn-primary"
-          >
-            <Download className="w-3.5 h-3.5" />
-            600 DPI PNG
-          </button>
-        </div>
-      </div>
-
-      {/* Live Equilibrium Statistics Strip */}
-      {stats.length > 0 && (
-        <div
-          className="px-3 py-1.5 flex flex-wrap items-center gap-2 text-[11px] font-mono shrink-0"
-          style={{
-            borderBottom: "1px solid var(--border-subtle)",
-            backgroundColor: "var(--bg-panel)",
-          }}
-        >
-          <span style={{ color: "var(--text-muted)" }}>区间 [{rangeLabel}]:</span>
-          {stats.map((st) => (
-            <span
-              key={st.name}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded"
-              style={{
-                backgroundColor: "var(--bg-subtle)",
-                border: "1px solid var(--border-subtle)",
-              }}
-            >
-              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: st.color }} />
-              <strong style={{ color: "var(--text-primary)" }}>{st.name}:</strong>
-              <span>
-                {st.mean.toFixed(4)} ± {st.sd.toFixed(4)}
-              </span>
-            </span>
-          ))}
-        </div>
-      )}
+      <XvgStatsStrip stats={stats} rangeLabel={rangeLabel} />
 
       {/* Full-Bleed ECharts Canvas (right-click opens FloatingPlotCard) */}
       <div
@@ -600,13 +321,7 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         }}
         style={
           chartPreset === "transparent_ink"
-            ? {
-                backgroundImage:
-                  "linear-gradient(45deg, #e2e8f0 25%, transparent 25%), linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e2e8f0 75%), linear-gradient(-45deg, transparent 75%, #e2e8f0 75%)",
-                backgroundSize: "16px 16px",
-                backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0px",
-                backgroundColor: "#f8fafc",
-              }
+            ? TRANSPARENT_CHECKERBOARD_STYLE
             : undefined
         }
       >
@@ -622,147 +337,30 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         defaultWidth={370}
         defaultHeight={450}
       >
-        <div className="space-y-3 text-xs">
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-2.5">
-            <div>
-              <label className="gmx-label">出图主题预设 (解耦 UI)</label>
-              <select
-                value={chartPreset}
-                onChange={(e) => setChartPreset(e.target.value as ChartPresetId)}
-                className="gmx-select"
-              >
-                {(Object.keys(CHART_PRESETS) as ChartPresetId[]).map((pid) => (
-                  <option key={pid} value={pid}>
-                    {CHART_PRESETS[pid].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="gmx-label">文献配色方案</label>
-              <select
-                value={paletteId}
-                onChange={(e) => setPaletteId(e.target.value as PaletteId)}
-                className="gmx-select"
-              >
-                {(Object.keys(SCIENTIFIC_PALETTES) as PaletteId[]).map((pid) => (
-                  <option key={pid} value={pid}>
-                    {SCIENTIFIC_PALETTES[pid].label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="gmx-label">坐标轴与曲线样式</div>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { label: "四轴内刻度框", active: originBox, toggle: () => setOriginBox((v) => !v) },
-                { label: "网格线", active: showGrid, toggle: () => setShowGrid((v) => !v) },
-                { label: "曲线平滑", active: smooth, toggle: () => setSmooth((v) => !v) },
-                { label: "X 轴反转", active: reverseX, toggle: () => setReverseX((v) => !v) },
-                { label: "Y 轴反转", active: reverseY, toggle: () => setReverseY((v) => !v) },
-              ].map((opt) => (
-                <button
-                  key={opt.label}
-                  type="button"
-                  onClick={opt.toggle}
-                  className="gmx-btn gmx-btn-sm whitespace-nowrap"
-                  style={
-                    opt.active
-                      ? { borderColor: "var(--accent)", color: "var(--accent)", backgroundColor: "var(--accent-soft)" }
-                      : undefined
-                  }
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="gmx-label">1:1 物理印刷尺寸 (ecofig.style.v1)</label>
-            <select
-              value={printSizeId}
-              onChange={(e) => setPrintSizeId(e.target.value as PrintSizeId)}
-              className="gmx-select"
-            >
-              {(Object.keys(PRINT_DIMENSIONS) as PrintSizeId[]).map((sid) => (
-                <option key={sid} value={sid}>
-                  {PRINT_DIMENSIONS[sid].label}
-                </option>
-              ))}
-            </select>
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              <button type="button" onClick={handleExportEcofigJson} className="gmx-btn gmx-btn-sm">
-                导出 ecofig.style.v1 JSON
-              </button>
-              <button type="button" onClick={handleImportEcofigJson} className="gmx-btn gmx-btn-sm">
-                导入样式 JSON
-              </button>
-            </div>
-          </div>
-
-          <div
-            className="pt-2.5 space-y-2"
-            style={{ borderTop: "1px solid var(--border-subtle)" }}
-          >
-            <div className="gmx-label">统计结果多格式导出 ({stats.length} 条曲线)</div>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                disabled={stats.length === 0}
-                onClick={() => {
-                  triggerTextDownload(
-                    `gromacs_stats_${Date.now()}.csv`,
-                    buildStatsCsv(stats, rangeLabel),
-                    "text/csv;charset=utf-8"
-                  );
-                  onLog("system", "已导出统计表格 CSV");
-                }}
-                className="gmx-btn gmx-btn-sm"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
-                CSV
-              </button>
-              <button
-                type="button"
-                disabled={stats.length === 0}
-                onClick={() => {
-                  triggerTextDownload(
-                    `gromacs_stats_${Date.now()}.tex`,
-                    buildStatsLatexTable(stats, rangeLabel),
-                    "text/plain;charset=utf-8"
-                  );
-                  onLog("system", "已导出 LaTeX 三线表 (.tex)");
-                }}
-                className="gmx-btn gmx-btn-sm"
-              >
-                LaTeX
-              </button>
-              <button
-                type="button"
-                disabled={stats.length === 0}
-                onClick={() => {
-                  triggerTextDownload(
-                    `gromacs_stats_${Date.now()}.doc`,
-                    buildStatsWordThreeLineHtml(stats, rangeLabel),
-                    "application/msword;charset=utf-8"
-                  );
-                  onLog("system", "已导出 Word 三线表 (.doc)");
-                }}
-                className="gmx-btn gmx-btn-sm"
-              >
-                Word 三线表
-              </button>
-            </div>
-          </div>
-
-          <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-            提示：右键图表区域可随时呼出此浮窗。默认使用 ACS 纯白粗体出图主题，与界面深浅色完全解耦；X/Y 反轴开关成对提供以适配 IR/倒序坐标。
-          </p>
-        </div>
+        <XvgControlsDrawer
+          chartPreset={chartPreset}
+          paletteId={paletteId}
+          printSizeId={printSizeId}
+          originBox={originBox}
+          showGrid={showGrid}
+          smooth={smooth}
+          reverseX={reverseX}
+          reverseY={reverseY}
+          statsCount={stats.length}
+          onChangeChartPreset={setChartPreset}
+          onChangePaletteId={setPaletteId}
+          onChangePrintSizeId={setPrintSizeId}
+          onToggleOriginBox={() => setOriginBox((v) => !v)}
+          onToggleShowGrid={() => setShowGrid((v) => !v)}
+          onToggleSmooth={() => setSmooth((v) => !v)}
+          onToggleReverseX={() => setReverseX((v) => !v)}
+          onToggleReverseY={() => setReverseY((v) => !v)}
+          onExportEcofigJson={handleExportEcofigJson}
+          onImportEcofigJson={handleImportEcofigJson}
+          onExportCsv={handleExportCsv}
+          onExportLatex={handleExportLatex}
+          onExportWord={handleExportWord}
+        />
       </FloatingPlotCard>
     </div>
   );
