@@ -146,4 +146,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign B2**: `ai_bridge.rs` security & regression test expansion (DNS-pinning edge cases, redaction fuzzing, HITL diff patch boundary tests).
   - **Campaign C2**: Expose `list_biomolecular_mdp_presets` / `build_biomolecular_mdp_preset` & `build_pbs_script` in UI/RPC with matching Vitest + frontend contract tests.
 
+---
+
+## Run #6 — Campaign B2: `ai_bridge.rs` SSRF/UTF-8/Redaction Hardening & Security Integration Matrix
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `2c70b51` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (local `doubao` monthly quota exhausted; `codex` model config invalid)
+- **Diagnosis**:
+  - `crates/gmx-core/src/ai_bridge.rs` (780 lines) had 4 concrete hardening gaps:
+    1. `stdout.truncate(MAX_AI_RESPONSE_BYTES)` risked panicking when byte offset `524_288` split a multi-byte UTF-8 character (e.g., Chinese diagnostic replies).
+    2. `validate_openai_endpoint_url` split authority only on `'/'` (ignoring `'?'`/`'#'`), only blocked exact `localhost` (missing `localhost.` and `*.localhost`), and formatted bracketed IPv6 literals without brackets for `to_socket_addrs`; `is_forbidden_ssrf_ip` missed IPv4 benchmarking `198.18.0.0/15`, IPv6 documentation `2001:db8::/32`, NAT64 `64:ff9b::/96` wrapping forbidden IPv4, and deprecated IPv4-compatible `::/96`.
+    3. `redact_sensitive_text` missed macOS `/Users/<USER>` paths and expanded token families (`gho_`, `github_pat_`, `xox[baprs]-`, AWS `AKIA...`).
+    4. `run_openai_compatible_chat` inlined curl argument/stdin assembly with a `data-binary = @-` replace workaround, lacked a pure testable request-plan builder, and did not reject `\0` in `prompt` or `\r`/`\n` in `api_key`.
+- **Implementation Summary**:
+  - Added `truncate_utf8_safe` (`crates/gmx-core/src/ai_bridge.rs`, `0 .unwrap()`) walking back to `is_char_boundary` and wired it into `run_ai_cli_bridge`.
+  - Expanded `redact_sensitive_text` to scrub macOS `/Users/<USER>` plus `gho_`, `github_pat_`, `xox[baprs]-`, and case-sensitive `AKIA[0-9A-Z]{16}` tokens while preserving scientific output.
+  - Hardened `is_forbidden_ssrf_ip` (`198.18.0.0/15`, `2001:db8::/32`, `64:ff9b::/96` NAT64, `::/96` IPv4-compatible) and `validate_openai_endpoint_url` (authority split on `['/', '?', '#']`, control/whitespace rejection, RFC 6761 `localhost.`/`*.localhost` blocking, bracketed IPv6 resolution).
+  - Extracted pure `CurlChatRequestPlan` + `build_openai_curl_request_plan` enforcing `--proto =https`, `--max-redirs 0`, `--max-filesize 2097152`, `--resolve` IPv4/bracketed-IPv6 pinning, API key isolation strictly in stdin `-K -` (never in argv), and rejecting `\r`/`\n`/`"`/`\` in `api_key` and `\0` in `prompt`.
+  - Added dedicated Rust integration suite `crates/gmx-core/tests/ai_bridge_security_matrix.rs` (**9 integration tests**) covering UTF-8 truncation boundaries, expanded secret redaction, 27 forbidden + 5 public IPv4/IPv6/NAT64 SSRF cases, 18 URL smuggling/scheme/localhost/fail-closed rejections, IPv4/IPv6 literal validation, curl request-plan DNS pinning & secret isolation, malicious API key characters, HITL MDP diff size/path/>800-line fallback boundaries, and diagnostic prompt assembly.
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **126/126 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 8 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **107/107 passed** (4 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,291 modules, 5.52s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **16/16 passed** (`test_gmx_core_production_zero_unwrap` verified)
+- **Next Milestone Queue**:
+  - **Campaign C2**: Expose `list_biomolecular_mdp_presets` / `build_biomolecular_mdp_preset` & `build_pbs_script` in Rust RPC, MCP/Tauri bridge, and frontend UI with matching Vitest + architecture/contract tests.
+  - **Campaign D1**: Publication plotting & scientific analysis hardening (`xvg.rs`, `edr.rs`, `PlotTab.tsx` modularization & regression coverage).
+
+
 

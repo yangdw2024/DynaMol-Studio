@@ -1,7 +1,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
@@ -26,6 +26,18 @@ pub struct AiCliBridgeInfo {
     pub warning: Option<String>,
 }
 
+/// Truncate a UTF-8 string to at most `max_bytes` without ever panicking on a multi-byte boundary.
+pub fn truncate_utf8_safe(input: &str, max_bytes: usize) -> &str {
+    if input.len() <= max_bytes {
+        return input;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    &input[..end]
+}
+
 /// Strictly redact sensitive tokens, API keys, and local username/profile paths before prompt export.
 pub fn redact_sensitive_text(input: &str) -> String {
     let mut out = input.to_string();
@@ -34,13 +46,14 @@ pub fn redact_sensitive_text(input: &str) -> String {
         if u.len() >= 2 {
             out = out.replace(&format!("Users\\{u}"), "Users\\<USER>");
             out = out.replace(&format!("Users/{u}"), "Users/<USER>");
+            out = out.replace(&format!("/Users/{u}"), "/Users/<USER>");
             out = out.replace(&format!("/home/{u}"), "/home/<USER>");
         }
     }
     static SECRET_RE: OnceLock<Regex> = OnceLock::new();
     let re = SECRET_RE.get_or_init(|| {
         Regex::new(
-            r"(?i)(Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9_\-]{12,}|AIza[0-9A-Za-z_\-]{20,}|ghp_[A-Za-z0-9]{20,})",
+            r"(?i)(Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9_\-]{12,}|AIza[0-9A-Za-z_\-]{20,}|gh[po]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9\-]{10,}|(?-i:AKIA[0-9A-Z]{16}))",
         )
         .unwrap_or_else(|_| unreachable!())
     });
@@ -298,7 +311,8 @@ pub async fn run_ai_cli_bridge(
     let mut stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if stdout.len() > MAX_AI_RESPONSE_BYTES {
-        stdout.truncate(MAX_AI_RESPONSE_BYTES);
+        let safe_len = truncate_utf8_safe(&stdout, MAX_AI_RESPONSE_BYTES).len();
+        stdout.truncate(safe_len);
         stdout.push_str("\n...[输出已截断至 512 KiB 安全上限]");
     }
     if !output.status.success() {
@@ -319,6 +333,7 @@ pub async fn run_ai_cli_bridge(
 pub fn is_forbidden_ssrf_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => {
+            let octets = v4.octets();
             v4.is_private()
                 || v4.is_loopback()
                 || v4.is_link_local() // covers 169.254.169.254 cloud metadata
@@ -326,17 +341,47 @@ pub fn is_forbidden_ssrf_ip(ip: IpAddr) -> bool {
                 || v4.is_documentation()
                 || v4.is_multicast()
                 || v4.is_unspecified()
-                || v4.octets()[0] == 0 // 0.0.0.0/8 "this network"
-                || (v4.octets()[0] == 100 && (v4.octets()[1] & 0b1100_0000) == 64)
-            // CGNAT 100.64.0.0/10
+                || octets[0] == 0 // 0.0.0.0/8 "this network"
+                || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64) // CGNAT 100.64.0.0/10
+                || (octets[0] == 198 && (octets[1] & 0xfe) == 18) // Benchmarking 198.18.0.0/15
         }
         IpAddr::V6(v6) => {
+            let segs = v6.segments();
+            let is_doc = segs[0] == 0x2001 && segs[1] == 0x0db8;
+            let embedded_v4 = |s6: u16, s7: u16| {
+                Ipv4Addr::new(
+                    (s6 >> 8) as u8,
+                    (s6 & 0xff) as u8,
+                    (s7 >> 8) as u8,
+                    (s7 & 0xff) as u8,
+                )
+            };
+            let is_nat64_forbidden = segs[0] == 0x0064
+                && segs[1] == 0xff9b
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0
+                && is_forbidden_ssrf_ip(IpAddr::V4(embedded_v4(segs[6], segs[7])));
+            let is_v4_compat_forbidden = segs[0] == 0
+                && segs[1] == 0
+                && segs[2] == 0
+                && segs[3] == 0
+                && segs[4] == 0
+                && segs[5] == 0
+                && is_forbidden_ssrf_ip(IpAddr::V4(embedded_v4(segs[6], segs[7])));
+
             v6.is_loopback()
                 || v6.is_unspecified()
                 || v6.is_multicast()
                 || v6.is_unique_local() // fc00::/7
                 || v6.is_unicast_link_local() // fe80::/10
-                || v6.to_ipv4_mapped().is_some_and(|v4| is_forbidden_ssrf_ip(IpAddr::V4(v4)))
+                || is_doc // 2001:db8::/32
+                || is_nat64_forbidden // 64:ff9b::/96 wrapping forbidden IPv4
+                || is_v4_compat_forbidden // ::/96 deprecated IPv4-compatible wrapping forbidden IPv4
+                || v6
+                    .to_ipv4_mapped()
+                    .is_some_and(|v4| is_forbidden_ssrf_ip(IpAddr::V4(v4)))
         }
     }
 }
@@ -361,7 +406,7 @@ pub fn validate_openai_endpoint_url(raw_url: &str) -> Result<ValidatedEndpoint, 
         ));
     }
     let rest = &trimmed["https://".len()..];
-    let authority = rest.split('/').next().unwrap_or("");
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() || authority.contains('@') {
         return Err(CoreError::Validation(
             "安全拦截：API 端点 URL 不得为空或包含内嵌账号凭据 (user:pass@)".into(),
@@ -392,17 +437,24 @@ pub fn validate_openai_endpoint_url(raw_url: &str) -> Result<ValidatedEndpoint, 
         (authority.to_string(), 443u16)
     };
 
-    if host.is_empty() || port == 0 {
+    if host.is_empty() || port == 0 || host.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(CoreError::Validation("API 主机名或端口无效".into()));
     }
-    if host.eq_ignore_ascii_case("localhost") {
+    let host_lc = host.to_ascii_lowercase();
+    let host_no_dot = host_lc.trim_end_matches('.');
+    if host_no_dot == "localhost" || host_no_dot.ends_with(".localhost") {
         return Err(CoreError::Validation(
             "安全拦截：拒绝访问回环地址 localhost".into(),
         ));
     }
 
     // Resolve DNS (or parse literal IP) — Fail-Closed on DNS resolution error
-    let addrs = format!("{host}:{port}").to_socket_addrs().map_err(|e| {
+    let lookup_target = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let addrs = lookup_target.to_socket_addrs().map_err(|e| {
         CoreError::Validation(format!("SSRF 防护 fail-closed：DNS 解析失败 ({host}): {e}"))
     })?;
     let mut first_public: Option<IpAddr> = None;
@@ -429,6 +481,80 @@ pub fn validate_openai_endpoint_url(raw_url: &str) -> Result<ValidatedEndpoint, 
     })
 }
 
+/// Pure, inspectable `curl` invocation plan for an OpenAI-compatible HTTPS chat call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurlChatRequestPlan {
+    pub args: Vec<String>,
+    pub stdin_config: String,
+    pub resolve_entry: String,
+}
+
+/// Build a hardened `curl` request plan that pins DNS via `--resolve`, forbids redirects and
+/// protocol downgrade, and places the API key strictly in stdin `-K -` (never in argv).
+pub fn build_openai_curl_request_plan(
+    ep: &ValidatedEndpoint,
+    api_key: &str,
+    tmp_body_path: &Path,
+    timeout_secs: u64,
+) -> Result<CurlChatRequestPlan, CoreError> {
+    validate_cli_arg(api_key, "API Key")?;
+    if api_key.contains('"')
+        || api_key.contains('\\')
+        || api_key.contains('\r')
+        || api_key.contains('\n')
+    {
+        return Err(CoreError::Validation(
+            "API Key 包含非法引号、反斜杠或换行符".into(),
+        ));
+    }
+
+    let ip_str = match ep.pinned_ip {
+        IpAddr::V6(v6) => format!("[{v6}]"),
+        IpAddr::V4(v4) => v4.to_string(),
+    };
+    let resolve_entry = format!("{}:{}:{ip_str}", ep.host, ep.port);
+    let max_time = timeout_secs.clamp(5, 180).to_string();
+
+    let mut stdin_config = String::new();
+    stdin_config.push_str(&format!(
+        "url = \"{}\"\n",
+        ep.url.replace(['\\', '"', '\r', '\n'], "")
+    ));
+    stdin_config.push_str("header = \"Content-Type: application/json\"\n");
+    if !api_key.trim().is_empty() {
+        stdin_config.push_str(&format!(
+            "header = \"Authorization: Bearer {}\"\n",
+            api_key.trim()
+        ));
+    }
+
+    let args = vec![
+        "--silent".into(),
+        "--show-error".into(),
+        "--fail-with-body".into(),
+        "--proto".into(),
+        "=https".into(),
+        "--max-redirs".into(),
+        "0".into(),
+        "--max-filesize".into(),
+        "2097152".into(),
+        "--max-time".into(),
+        max_time,
+        "--resolve".into(),
+        resolve_entry.clone(),
+        "--data-binary".into(),
+        format!("@{}", tmp_body_path.display()),
+        "-K".into(),
+        "-".into(),
+    ];
+
+    Ok(CurlChatRequestPlan {
+        args,
+        stdin_config,
+        resolve_entry,
+    })
+}
+
 /// Execute an optional OpenAI-compatible chat request via OS-native `curl`:
 /// - strict SSRF check + `--resolve` IP pinning (blocks DNS rebinding)
 /// - `--max-redirs 0` (blocks `30x` redirects to private/metadata IPs)
@@ -442,15 +568,14 @@ pub async fn run_openai_compatible_chat(
     timeout_secs: u64,
 ) -> Result<String, CoreError> {
     let ep = validate_openai_endpoint_url(endpoint_url)?;
-    validate_cli_arg(api_key, "API Key")?;
     validate_cli_arg(model, "模型名称")?;
     if model.trim().is_empty() {
         return Err(CoreError::Validation(
             "请手动填写模型名称（禁止伪造默认模型）".into(),
         ));
     }
-    if api_key.contains('"') || api_key.contains('\\') {
-        return Err(CoreError::Validation("API Key 包含非法引号或反斜杠".into()));
+    if prompt.contains('\0') {
+        return Err(CoreError::Validation("提示词包含非法空字节".into()));
     }
     if prompt.len() > MAX_AI_PROMPT_BYTES {
         return Err(CoreError::Validation("提示词超出安全上限".into()));
@@ -465,26 +590,7 @@ pub async fn run_openai_compatible_chat(
     })
     .to_string();
 
-    let ip_str = match ep.pinned_ip {
-        IpAddr::V6(v6) => format!("[{v6}]"),
-        IpAddr::V4(v4) => v4.to_string(),
-    };
-    let resolve_entry = format!("{}:{}:{ip_str}", ep.host, ep.port);
-    let max_time = timeout_secs.clamp(5, 180).to_string();
-
-    let mut curl_cfg = String::new();
-    curl_cfg.push_str(&format!("url = \"{}\"\n", ep.url.replace(['\\', '"'], "")));
-    curl_cfg.push_str("header = \"Content-Type: application/json\"\n");
-    if !api_key.trim().is_empty() {
-        curl_cfg.push_str(&format!(
-            "header = \"Authorization: Bearer {}\"\n",
-            api_key.trim()
-        ));
-    }
-    curl_cfg.push_str("data-binary = @-\n");
-
-    // Pass body via a temporary file with strict cleanup? Better: use curl `-K -` for headers and `--data`?
-    // To keep BOTH API key AND large body out of argv, write body to an ephemeral temp file with RAII Drop guard.
+    // Keep BOTH API key AND large body out of argv: write body to an ephemeral temp file with RAII Drop guard.
     struct TempBodyGuard(PathBuf);
     impl Drop for TempBodyGuard {
         fn drop(&mut self) {
@@ -499,6 +605,8 @@ pub async fn run_openai_compatible_chat(
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     ));
+    let plan = build_openai_curl_request_plan(&ep, api_key, &tmp_path, timeout_secs)?;
+
     let _body_guard = TempBodyGuard(tmp_path.clone());
     {
         let mut opts = std::fs::OpenOptions::new();
@@ -514,34 +622,15 @@ pub async fn run_openai_compatible_chat(
 
     let curl_bin = if cfg!(windows) { "curl.exe" } else { "curl" };
     let mut cmd = tokio::process::Command::new(curl_bin);
-    cmd.args([
-        "--silent",
-        "--show-error",
-        "--fail-with-body",
-        "--proto",
-        "=https",
-        "--max-redirs",
-        "0",
-        "--max-filesize",
-        "2097152",
-        "--max-time",
-        &max_time,
-        "--resolve",
-        &resolve_entry,
-        "--data-binary",
-        &format!("@{}", tmp_path.display()),
-        "-K",
-        "-",
-    ])
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped())
-    .kill_on_drop(true);
+    cmd.args(&plan.args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);
 
-    // Strip data-binary = @- since we pass @tmp_path
-    let header_cfg = curl_cfg.replace("data-binary = @-\n", "");
+    let header_cfg = plan.stdin_config;
 
     let mut child = cmd
         .spawn()
