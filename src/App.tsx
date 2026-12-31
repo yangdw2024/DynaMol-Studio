@@ -1,77 +1,23 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   DockviewReact,
   type DockviewApi,
   type DockviewReadyEvent,
-  type IDockviewHeaderActionsProps,
   type IDockviewPanelProps,
 } from "dockview-react";
-import {
-  Activity,
-  Box,
-  Columns,
-  Cpu,
-  ExternalLink,
-  FolderOpen,
-  Gauge,
-  LineChart,
-  Maximize2,
-  Minimize2,
-  Palette,
-  Plus,
-  RefreshCw,
-  Server,
-  Sparkles,
-  Terminal,
-} from "lucide-react";
 import type {
-  CommandSpec,
   ExecutionTarget,
   Language,
   LogEntry,
-  TabId,
   ThemeMode,
   WorkspaceOverview,
 } from "./types/gromacs";
-import {
-  cancelJob,
-  getJobStatus,
-  hasNativeBackend,
-  inspectWorkspace,
-  isTauriRuntime,
-  recordMaxwarnOverride,
-  seedDemoWorkspace,
-  submitJob,
-  type JobSnapshot,
-} from "./services/tauriBridge";
-import { ServerChannelModal } from "./components/ServerChannelModal";
-import { MaxwarnAuditModal } from "./components/MaxwarnAuditModal";
-import { CommandPalette } from "./components/CommandPalette";
-import { MdPipelineTab } from "./tabs/MdPipelineTab";
-import { StructureTab } from "./tabs/StructureTab";
-import { AdvancedSamplingTab } from "./tabs/AdvancedSamplingTab";
-import { TrajectoryTab } from "./tabs/TrajectoryTab";
-import { AnalysisPlottingTab } from "./tabs/AnalysisPlottingTab";
-import { MmpbsaTab } from "./tabs/MmpbsaTab";
+import { inspectWorkspace, seedDemoWorkspace } from "./services/tauriBridge";
 import { ScriptTab } from "./tabs/ScriptTab";
-import { McpStudioTab } from "./tabs/McpStudioTab";
-import { FileExplorerPanel } from "./panels/FileExplorerPanel";
-import { MoleculeViewport3D } from "./panels/MoleculeViewport3D";
-import { XvgAnalyzerPanel } from "./panels/XvgAnalyzerPanel";
-import { CodeEditorPanel } from "./panels/CodeEditorPanel";
-import { TerminalJobsPanel } from "./panels/TerminalJobsPanel";
-import { GmxOmniCommandPanel } from "./panels/GmxOmniCommandPanel";
-import { DualEngineEcosystemPanel } from "./panels/DualEngineEcosystemPanel";
-import { HardwareTunerPanel } from "./panels/HardwareTunerPanel";
-import { useWorkspaceProfile, type WorkspaceProfile } from "./hooks/useWorkspaceProfile";
-import { WorkspaceFolderModal } from "./components/WorkspaceFolderModal";
+import {
+  useWorkspaceProfile,
+  type WorkspaceProfile,
+} from "./hooks/useWorkspaceProfile";
 import {
   PANEL_CATALOG,
   applyPresetLayout,
@@ -79,322 +25,25 @@ import {
   type PresetId,
 } from "./layout/dockPresets";
 import { StudioFooter } from "./layout/StudioFooter";
+import { StudioHeader } from "./layout/StudioHeader";
+import { StudioModals } from "./layout/StudioModals";
+import { GroupHeaderActions } from "./layout/GroupHeaderActions";
+import { CORE_PANEL_COMPONENTS } from "./layout/panelRegistry";
 import {
-  DEFAULT_FONT_SIZE,
-  FONT_PRESETS,
-  MAX_FONT_SIZE,
-  MIN_FONT_SIZE,
-  THEME_OPTIONS,
+  StudioContext,
+  computeFloatingBounds,
+  formatTargetBadge,
+  useStudio,
+  type StudioContextValue,
+} from "./layout/studioContext";
+import { useStudioJobs } from "./layout/useStudioJobs";
+import {
   applyAppearanceSettings,
-  clampFontSize,
   loadAppearanceSettings,
 } from "./utils/appearance";
 
-interface StudioContextValue {
-  lang: Language;
-  theme: ThemeMode;
-  workDir: string;
-  overview: WorkspaceOverview | null;
-  target: ExecutionTarget;
-  targetBadge: string;
-  logs: LogEntry[];
-  activeJob: JobSnapshot | null;
-  isRunning: boolean;
-  activeStructureFile: string;
-  activeEditorFile: string;
-  activeXvgRequest: { file: string; nonce: number } | null;
-  dryRunCommands: CommandSpec[];
-  setActiveStructureFile: (f: string) => void;
-  setActiveEditorFile: (f: string) => void;
-  appendLog: (stream: "stdout" | "stderr" | "system", text: string) => void;
-  clearLogs: () => void;
-  refreshWorkspace: () => Promise<void>;
-  handleSeedDemoWorkspace: () => Promise<void>;
-  handlePickFolder: () => Promise<void>;
-  handleDryRun: (cmds: CommandSpec[]) => void;
-  handleExecuteCommands: (cmds: CommandSpec[]) => Promise<void>;
-  handleStopActiveJob: () => Promise<void>;
-  requestMaxwarnAudit: (maxwarn: number, onApproved: () => void) => void;
-  openOrFocusPanel: (id: PanelId, opts?: { floating?: boolean }) => void;
-  openStructureIn3D: (file: string) => void;
-  openXvgInCanvas: (file: string) => void;
-  openFileInEditor: (file: string) => void;
-}
-
-const StudioContext = createContext<StudioContextValue | null>(null);
-
-function useStudio(): StudioContextValue {
-  const ctx = useContext(StudioContext);
-  if (!ctx) throw new Error("StudioContext missing");
-  return ctx;
-}
-
-// ── Dockview Custom Header Actions (Maximize + Pop-out Floating on EVERY group) ─
-const GroupHeaderActions: React.FC<IDockviewHeaderActionsProps> = (props) => {
-  const [maximized, setMaximized] = useState(props.group.api.isMaximized());
-
-  useEffect(() => {
-    const d = props.containerApi.onDidMaximizedGroupChange(() => {
-      setMaximized(props.group.api.isMaximized());
-    });
-    return () => d.dispose();
-  }, [props.containerApi, props.group]);
-
-  const handlePopoutFloating = () => {
-    const activePanel = props.group.activePanel;
-    if (!activePanel) return;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    props.containerApi.addFloatingGroup(activePanel, {
-      width: Math.min(920, Math.round(vw * 0.65)),
-      height: Math.min(640, Math.round(vh * 0.7)),
-      x: Math.round(vw * 0.17),
-      y: Math.round(vh * 0.12),
-    });
-  };
-
-  const handleToggleMaximize = () => {
-    // 浮窗模式下点击全屏
-    if (props.group.api.location.type === "floating") {
-      const g = props.group;
-      const isCustomMax = (g as any)._customMaximized;
-      if (isCustomMax) {
-        g.api.setSize({ width: 780, height: 540 });
-        (g as any)._customMaximized = false;
-        setMaximized(false);
-      } else {
-        g.api.setSize({
-          width: Math.round(window.innerWidth * 0.94),
-          height: Math.round(window.innerHeight * 0.86),
-        });
-        (g as any)._customMaximized = true;
-        setMaximized(true);
-      }
-      return;
-    }
-
-    // 普通网格分屏模式下切换最大化/还原
-    if (props.containerApi.hasMaximizedGroup?.() || props.group.api.isMaximized()) {
-      try {
-        props.containerApi.exitMaximizedGroup?.();
-      } catch {
-        props.group.api.exitMaximized();
-      }
-    } else {
-      props.group.api.maximize();
-    }
-  };
-
-  return (
-    <div className="flex items-center gap-0.5 px-1.5">
-      <button
-        type="button"
-        onClick={handlePopoutFloating}
-        title="弹出为独立自由浮窗"
-        className="p-1 rounded hover:bg-[var(--bg-hover)] transition"
-        style={{ color: "var(--text-secondary)" }}
-      >
-        <ExternalLink className="w-3.5 h-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={handleToggleMaximize}
-        title={maximized ? "还原面板尺寸" : "一键全屏最大化"}
-        className="p-1 rounded hover:bg-[var(--bg-hover)] transition"
-        style={{ color: "var(--text-secondary)" }}
-      >
-        {maximized ? (
-          <Minimize2 className="w-3.5 h-3.5" />
-        ) : (
-          <Maximize2 className="w-3.5 h-3.5" />
-        )}
-      </button>
-    </div>
-  );
-};
-
-// ── Dockview Registered Panel Components ──────────────────────────────────
 const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
-  explorer: () => {
-    const s = useStudio();
-    return (
-      <FileExplorerPanel
-        workDir={s.workDir}
-        overview={s.overview}
-        onPickFolder={s.handlePickFolder}
-        onRefresh={s.refreshWorkspace}
-        onOpenStructure3D={s.openStructureIn3D}
-        onOpenXvg={s.openXvgInCanvas}
-        onOpenTextFile={s.openFileInEditor}
-      />
-    );
-  },
-  md: () => {
-    const s = useStudio();
-    return (
-      <MdPipelineTab
-        lang={s.lang}
-        workDir={s.workDir}
-        overview={s.overview}
-        onDryRunResult={s.handleDryRun}
-        onExecuteCommands={s.handleExecuteCommands}
-        onRequestMaxwarnAudit={s.requestMaxwarnAudit}
-        onLog={s.appendLog}
-        onRefreshPreview={s.refreshWorkspace}
-        onOpenEditorFile={s.openFileInEditor}
-      />
-    );
-  },
-  ecosystem: () => {
-    const s = useStudio();
-    return (
-      <DualEngineEcosystemPanel
-        workDir={s.workDir}
-        overview={s.overview}
-        targetBadge={s.targetBadge}
-        onDryRun={s.handleDryRun}
-        onExecuteCommands={s.handleExecuteCommands}
-        onOpenXvg={s.openXvgInCanvas}
-        onRefreshWorkspace={s.refreshWorkspace}
-        onLog={s.appendLog}
-      />
-    );
-  },
-  tuner: () => {
-    const s = useStudio();
-    return (
-      <HardwareTunerPanel
-        workDir={s.workDir}
-        overview={s.overview}
-        onDryRun={s.handleDryRun}
-        onExecuteCommands={s.handleExecuteCommands}
-        onOpenEditorFile={s.openFileInEditor}
-        onRefreshWorkspace={s.refreshWorkspace}
-        onLog={s.appendLog}
-      />
-    );
-  },
-  viewer3d: () => {
-    const s = useStudio();
-    return (
-      <MoleculeViewport3D
-        workDir={s.workDir}
-        overview={s.overview}
-        activeStructureFile={s.activeStructureFile}
-        theme={s.theme}
-        onChangeFile={s.setActiveStructureFile}
-        onSeedDemoWorkspace={s.handleSeedDemoWorkspace}
-        onLog={s.appendLog}
-      />
-    );
-  },
-  xvg: () => {
-    const s = useStudio();
-    return (
-      <XvgAnalyzerPanel
-        workDir={s.workDir}
-        overview={s.overview}
-        activeXvgRequest={s.activeXvgRequest}
-        theme={s.theme}
-        onLog={s.appendLog}
-      />
-    );
-  },
-  editor: () => {
-    const s = useStudio();
-    return (
-      <CodeEditorPanel
-        workDir={s.workDir}
-        activeFile={s.activeEditorFile}
-        onChangeFile={s.setActiveEditorFile}
-        onLog={s.appendLog}
-        onRefreshWorkspace={s.refreshWorkspace}
-      />
-    );
-  },
-  omni: () => {
-    const s = useStudio();
-    return (
-      <GmxOmniCommandPanel
-        workDir={s.workDir}
-        gmxBin="gmx"
-        onExecuteCommands={s.handleExecuteCommands}
-        onLog={s.appendLog}
-        onRequestMaxwarnAudit={s.requestMaxwarnAudit}
-      />
-    );
-  },
-  structure: () => {
-    const s = useStudio();
-    return (
-      <StructureTab
-        lang={s.lang}
-        workDir={s.workDir}
-        onExecuteCommands={s.handleExecuteCommands}
-        onLoadGroPreview={s.openStructureIn3D}
-        onOpenEditorFile={s.openFileInEditor}
-        onRefreshWorkspace={s.refreshWorkspace}
-        onSeedDemoWorkspace={s.handleSeedDemoWorkspace}
-        onLog={s.appendLog}
-      />
-    );
-  },
-  trajectory: () => {
-    const s = useStudio();
-    return (
-      <TrajectoryTab
-        lang={s.lang}
-        workDir={s.workDir}
-        onExecuteCommands={s.handleExecuteCommands}
-        onOpenViewer3D={() => s.openOrFocusPanel("viewer3d")}
-        onLog={s.appendLog}
-      />
-    );
-  },
-  analysis: () => {
-    const s = useStudio();
-    return (
-      <AnalysisPlottingTab
-        lang={s.lang}
-        workDir={s.workDir}
-        onExecuteCommands={s.handleExecuteCommands}
-        onLog={s.appendLog}
-        onOpenXvgCanvas={s.openXvgInCanvas}
-      />
-    );
-  },
-  sampling: () => {
-    const s = useStudio();
-    return (
-      <div className="gmx-panel p-4">
-        <AdvancedSamplingTab
-          lang={s.lang}
-          workDir={s.workDir}
-          overview={s.overview}
-          onExecuteCommands={s.handleExecuteCommands}
-          onOpenEditorFile={s.openFileInEditor}
-          onRefreshWorkspace={s.refreshWorkspace}
-          onLog={s.appendLog}
-        />
-      </div>
-    );
-  },
-  mmpbsa: () => {
-    const s = useStudio();
-    return (
-      <div className="gmx-panel p-4">
-        <MmpbsaTab
-          lang={s.lang}
-          workDir={s.workDir}
-          overview={s.overview}
-          onExecuteCommands={s.handleExecuteCommands}
-          onOpenEditorFile={s.openFileInEditor}
-          onRefreshWorkspace={s.refreshWorkspace}
-          onLog={s.appendLog}
-        />
-      </div>
-    );
-  },
+  ...CORE_PANEL_COMPONENTS,
   script: () => {
     const s = useStudio();
     return (
@@ -411,40 +60,6 @@ const PANEL_COMPONENTS: Record<PanelId, React.FC<IDockviewPanelProps>> = {
       </div>
     );
   },
-  mcp: () => {
-    const s = useStudio();
-    return (
-      <div className="gmx-panel p-4">
-        <McpStudioTab
-          lang={s.lang}
-          workDir={s.workDir}
-          overview={s.overview}
-          targetBadge={s.targetBadge}
-          onExecuteCommands={s.handleExecuteCommands}
-          onAppendLog={s.appendLog}
-        />
-      </div>
-    );
-  },
-  terminal: () => {
-    const s = useStudio();
-    return (
-      <TerminalJobsPanel
-        workDir={s.workDir}
-        overview={s.overview}
-        target={s.target}
-        theme={s.theme}
-        targetBadge={s.targetBadge}
-        logs={s.logs}
-        activeJob={s.activeJob}
-        isRunning={s.isRunning}
-        onAppendLog={s.appendLog}
-        onExecuteCommands={s.handleExecuteCommands}
-        onClearLogs={s.clearLogs}
-        onStopActiveJob={s.handleStopActiveJob}
-      />
-    );
-  },
 };
 
 export const App: React.FC = () => {
@@ -453,16 +68,14 @@ export const App: React.FC = () => {
   const theme = appearance.theme;
   const setTheme = (next: ThemeMode) =>
     setAppearance((prev) => ({ ...prev, theme: next }));
+
   const [activePreset, setActivePreset] = useState<PresetId>("simulation");
-  const { profile: workspaceProfile, isOpvEcosystem, toggleProfile } = useWorkspaceProfile();
+  const { profile: workspaceProfile, isOpvEcosystem, toggleProfile } =
+    useWorkspaceProfile();
   const [noticeExpanded, setNoticeExpanded] = useState(false);
   const [workDir, setWorkDir] = useState("./demo_run/full_e2e_test");
   const [overview, setOverview] = useState<WorkspaceOverview | null>(null);
   const [target, setTarget] = useState<ExecutionTarget>({ type: "Local" });
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [job, setJob] = useState<JobSnapshot | null>(null);
-  const [isRunning, setIsRunning] = useState(false);
-  const submitting = useRef(false);
 
   const [activeStructureFile, setActiveStructureFile] = useState("md.gro");
   const [activeEditorFile, setActiveEditorFile] = useState("em.mdp");
@@ -470,10 +83,7 @@ export const App: React.FC = () => {
     file: string;
     nonce: number;
   } | null>(null);
-  const [dryRunCommands, setDryRunCommands] = useState<CommandSpec[]>([]);
 
-  const [panelMenuOpen, setPanelMenuOpen] = useState(false);
-  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [serverModalOpen, setServerModalOpen] = useState(false);
   const [folderModalOpen, setFolderModalOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -498,17 +108,20 @@ export const App: React.FC = () => {
     applyAppearanceSettings(appearance);
   }, [appearance]);
 
-  const appendLog = useCallback((stream: "stdout" | "stderr" | "system", text: string) => {
-    setLogs((prev) => [
-      ...prev.slice(-400),
-      {
-        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        timestamp: new Date().toLocaleTimeString(),
-        stream,
-        text,
-      },
-    ]);
-  }, []);
+  const appendLog = useCallback(
+    (stream: "stdout" | "stderr" | "system", text: string) => {
+      setLogs((prev) => [
+        ...prev.slice(-400),
+        {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          timestamp: new Date().toLocaleTimeString(),
+          stream,
+          text,
+        },
+      ]);
+    },
+    []
+  );
 
   const refreshWorkspace = useCallback(async () => {
     try {
@@ -535,65 +148,11 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const [nativeReady, setNativeReady] = useState<boolean>(() => isTauriRuntime());
-
-  useEffect(() => {
-    hasNativeBackend()
-      .then(setNativeReady)
-      .catch(() => setNativeReady(isTauriRuntime()));
-  }, []);
-
-  // Poll active Tauri or Headless Daemon job
-  useEffect(() => {
-    if (!jobId || !nativeReady) return;
-    let alive = true;
-    let seenSeq = 0;
-
-    const poll = async () => {
-      try {
-        const snap = await getJobStatus(jobId);
-        if (!alive) return;
-        setJob(snap);
-        for (const entry of snap.log_tail) {
-          if (entry.sequence > seenSeq) {
-            seenSeq = entry.sequence;
-            appendLog(entry.stream, entry.text);
-          }
-        }
-        const finished = ["succeeded", "failed", "cancelled", "connection_lost"].includes(
-          snap.status
-        );
-        if (finished) {
-          setIsRunning(false);
-          appendLog(
-            snap.status === "succeeded" ? "system" : "stderr",
-            `作业 ${snap.id.slice(0, 8)} 结束 [${snap.status}] exit=${snap.exit_code ?? "—"}`
-          );
-          refreshWorkspace();
-          return;
-        }
-      } catch (err) {
-        if (alive) {
-          appendLog("stderr", `查询作业状态失败: ${err}`);
-          setIsRunning(false);
-        }
-        return;
-      }
-      if (alive) setTimeout(poll, 450);
-    };
-
-    poll();
-    return () => {
-      alive = false;
-    };
-  }, [jobId, appendLog, refreshWorkspace]);
-
   const openOrFocusPanel = useCallback(
     (id: PanelId, opts?: { floating?: boolean }) => {
       const api = dockApiRef.current;
       if (!api) return;
 
-      // 1. 若当前有任何分组处于全屏最大化，先退出最大化以确保目标面板在屏幕上可见
       if (api.hasMaximizedGroup?.()) {
         try {
           api.exitMaximizedGroup?.();
@@ -608,19 +167,14 @@ export const App: React.FC = () => {
         } catch {}
 
         if (opts?.floating && existing.group?.api.location.type !== "floating") {
-          const vw = window.innerWidth;
-          const vh = window.innerHeight;
-          api.addFloatingGroup(existing, {
-            width: Math.min(940, Math.round(vw * 0.7)),
-            height: Math.min(680, Math.round(vh * 0.75)),
-            x: Math.round(vw * 0.15),
-            y: Math.round(vh * 0.12),
-          });
+          api.addFloatingGroup(
+            existing,
+            computeFloatingBounds(window.innerWidth, window.innerHeight)
+          );
         }
         return;
       }
 
-      // 2. 若面板尚不存在，附着在主工作区参考面板后挂载
       const refPanel =
         api.getPanel("md") ||
         api.getPanel("omni") ||
@@ -636,14 +190,10 @@ export const App: React.FC = () => {
       });
 
       if (opts?.floating) {
-        const vw = window.innerWidth;
-        const vh = window.innerHeight;
-        api.addFloatingGroup(panel, {
-          width: Math.min(940, Math.round(vw * 0.7)),
-          height: Math.min(680, Math.round(vh * 0.75)),
-          x: Math.round(vw * 0.15),
-          y: Math.round(vh * 0.12),
-        });
+        api.addFloatingGroup(
+          panel,
+          computeFloatingBounds(window.innerWidth, window.innerHeight)
+        );
       } else {
         try {
           panel.group?.api.setActive();
@@ -653,6 +203,21 @@ export const App: React.FC = () => {
     },
     []
   );
+
+  const {
+    job,
+    isRunning,
+    dryRunCommands,
+    handleDryRun,
+    handleExecuteCommands,
+    handleStopActiveJob,
+  } = useStudioJobs({
+    workDir,
+    target,
+    appendLog,
+    refreshWorkspace,
+    openOrFocusPanel,
+  });
 
   const openStructureIn3D = useCallback(
     (file: string) => {
@@ -682,21 +247,6 @@ export const App: React.FC = () => {
     setFolderModalOpen(true);
   }, []);
 
-  const handleDryRun = useCallback(
-    (cmds: CommandSpec[]) => {
-      setDryRunCommands(cmds);
-      openOrFocusPanel("terminal");
-      appendLog("system", `=== Dry-Run 预览 (${cmds.length} 步，已同步至「脚本与 SLURM」面板) ===`);
-      cmds.forEach((c, idx) => {
-        appendLog(
-          "stdout",
-          `[${idx + 1}] ${c.stdin ? `echo "${c.stdin.trim()}" | ` : ""}${c.program} ${c.args.join(" ")}`
-        );
-      });
-    },
-    [appendLog, openOrFocusPanel]
-  );
-
   const handleSeedDemoWorkspace = useCallback(async () => {
     try {
       const demo = await seedDemoWorkspace(workDir);
@@ -715,62 +265,14 @@ export const App: React.FC = () => {
     }
   }, [workDir, openOrFocusPanel, appendLog]);
 
-  const handleExecuteCommands = useCallback(
-    async (cmds: CommandSpec[]) => {
-      if (cmds.length === 0) return;
-      openOrFocusPanel("terminal");
-      const okBackend = await hasNativeBackend();
-      if (!okBackend) {
-        appendLog("stderr", "当前为纯浏览器静态预览模式，无法直接拉起本机进程；请在 Tauri 桌面端或 gmx-studio-daemon 下执行计算。");
-        handleDryRun(cmds);
-        return;
-      }
-      if (submitting.current || isRunning) {
-        appendLog("stderr", "当前已有作业正在运行，请先等待完成或点击停止。");
-        return;
-      }
-      submitting.current = true;
-      try {
-        setIsRunning(true);
-        const id = await submitJob(target, workDir, cmds);
-        setJobId(id);
-        appendLog("system", `已提交后台作业 ${id.slice(0, 8)} (${cmds.length} 步)`);
-      } catch (err) {
-        setIsRunning(false);
-        appendLog("stderr", `提交作业失败: ${err}`);
-      } finally {
-        submitting.current = false;
-      }
+  const requestMaxwarnAudit = useCallback(
+    (maxwarn: number, onApproved: () => void) => {
+      setAuditModal({ open: true, maxwarn, onApproved });
     },
-    [isRunning, target, workDir, appendLog, handleDryRun, openOrFocusPanel]
+    []
   );
 
-  const handleStopActiveJob = useCallback(async () => {
-    if (!jobId) return;
-    try {
-      await cancelJob(jobId);
-      if (target.type === "LinuxSsh" && (!target.scheduler || target.scheduler === "direct")) {
-        appendLog("system", `已终止本地 SSH 代理 (${jobId.slice(0, 8)})；请登录远端主机确认脱离会话子进程是否仍在运行。`);
-      } else if (target.type === "Wsl2") {
-        appendLog("system", `已终止本地 WSL 代理 (${jobId.slice(0, 8)})；请核查 WSL 会话内子进程状态。`);
-      } else {
-        appendLog("system", `已发送终止信号至作业 ${jobId.slice(0, 8)}`);
-      }
-    } catch (err) {
-      appendLog("stderr", `终止失败: ${err}`);
-    }
-  }, [jobId, target, appendLog]);
-
-  const requestMaxwarnAudit = useCallback((maxwarn: number, onApproved: () => void) => {
-    setAuditModal({ open: true, maxwarn, onApproved });
-  }, []);
-
-  const targetBadge =
-    target.type === "Local"
-      ? "Local Windows"
-      : target.type === "Wsl2"
-      ? `WSL2 · ${target.distro}`
-      : `SSH · ${target.username}@${target.host}${target.scheduler && target.scheduler !== "direct" ? ` (${target.scheduler})` : ""}`;
+  const targetBadge = formatTargetBadge(target);
 
   const handleReady = (e: DockviewReadyEvent) => {
     dockApiRef.current = e.api;
@@ -784,13 +286,14 @@ export const App: React.FC = () => {
     }
   };
 
-  const currentThemeMeta =
-    THEME_OPTIONS.find((item) => item.id === theme) ?? THEME_OPTIONS[0];
-
-  const cycleTheme = () => {
-    const idx = THEME_OPTIONS.findIndex((item) => item.id === theme);
-    const next = THEME_OPTIONS[(idx + 1) % THEME_OPTIONS.length];
-    setTheme(next.id);
+  const handleToggleProfile = () => {
+    toggleProfile();
+    if (dockApiRef.current && activePreset === "simulation") {
+      const nextProfile: WorkspaceProfile = isOpvEcosystem
+        ? "standard"
+        : "opv_ecosystem";
+      applyPresetLayout(dockApiRef.current, "simulation", nextProfile);
+    }
   };
 
   const ctxValue: StudioContextValue = {
@@ -828,369 +331,28 @@ export const App: React.FC = () => {
     <StudioContext.Provider value={ctxValue}>
       <div
         className="h-screen w-screen flex flex-col overflow-hidden"
-        style={{ backgroundColor: "var(--bg-canvas)", color: "var(--text-primary)" }}
+        style={{
+          backgroundColor: "var(--bg-canvas)",
+          color: "var(--text-primary)",
+        }}
       >
-        {/* ── 极简专业顶栏 (44px，零冗余占位) ───────────────────────────── */}
-        <header
-          className="h-11 shrink-0 px-3 flex items-center justify-between gap-2 select-none"
-          style={{
-            backgroundColor: "var(--bg-panel)",
-            borderBottom: "1px solid var(--border-subtle)",
-          }}
-        >
-          {/* Brand + Workspace Picker */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="flex items-center gap-2 shrink-0">
-              <div
-                className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs tracking-tight"
-                style={{
-                  backgroundColor: "var(--accent)",
-                  color: "var(--text-inverse)",
-                }}
-              >
-                DM
-              </div>
-              <span className="font-semibold text-[13px] tracking-tight hidden sm:inline">
-                DynaMol-Studio
-              </span>
-            </div>
+        <StudioHeader
+          workDir={workDir}
+          activePreset={activePreset}
+          isOpvEcosystem={isOpvEcosystem}
+          targetBadge={targetBadge}
+          appearance={appearance}
+          onSetTheme={setTheme}
+          onChangeAppearance={setAppearance}
+          onPickFolder={handlePickFolder}
+          onRefreshWorkspace={refreshWorkspace}
+          onSeedDemoWorkspace={handleSeedDemoWorkspace}
+          onSwitchPreset={switchPreset}
+          onToggleProfile={handleToggleProfile}
+          onOpenPanel={openOrFocusPanel}
+          onOpenServerModal={() => setServerModalOpen(true)}
+        />
 
-            <div
-              className="h-4 w-px mx-1 hidden sm:block"
-              style={{ backgroundColor: "var(--border-strong)" }}
-            />
-
-            <button
-              type="button"
-              onClick={handlePickFolder}
-              title={`切换工作目录: ${workDir}`}
-              className="gmx-btn gmx-btn-sm max-w-[260px] min-w-0 justify-start"
-            >
-              <FolderOpen className="w-3.5 h-3.5 shrink-0" style={{ color: "var(--accent)" }} />
-              <span className="truncate font-mono text-[11px]">{workDir}</span>
-            </button>
-            <button
-              type="button"
-              onClick={refreshWorkspace}
-              title="刷新工作区"
-              className="gmx-btn gmx-btn-sm px-2 shrink-0"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={handleSeedDemoWorkspace}
-              title="一键生成并打开内置 OPV PM6:CF 24 原子 + 24 帧真实 .xtc 示例工作区"
-              className="gmx-btn gmx-btn-sm shrink-0 hidden sm:inline-flex"
-            >
-              <Sparkles className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-              <span>示例体系</span>
-            </button>
-          </div>
-
-          {/* Center: 4 One-Click Workspace Layout Presets */}
-          <div
-            className="hidden lg:flex items-center gap-1 p-0.5 rounded-lg shrink-0"
-            style={{
-              backgroundColor: "var(--bg-subtle)",
-              border: "1px solid var(--border-subtle)",
-            }}
-          >
-            {(
-              [
-                { id: "simulation", label: "模拟工作流", icon: Activity },
-                { id: "viewer3d", label: "3D 结构检视", icon: Box },
-                { id: "analysis", label: "数据分析出图", icon: LineChart },
-                { id: "split", label: "自由双屏", icon: Columns },
-              ] as const
-            ).map((p) => {
-              const Icon = p.icon;
-              const active = activePreset === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => switchPreset(p.id)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium transition"
-                  style={{
-                    backgroundColor: active ? "var(--bg-panel)" : "transparent",
-                    color: active ? "var(--accent)" : "var(--text-secondary)",
-                    boxShadow: active ? "var(--shadow-sm)" : "none",
-                  }}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{p.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right: Dual-Engine, GPU Tuner, Omni Commands, Add Panel Menu, Pop-out 3D, Channel, Theme */}
-          <div className="flex items-center gap-1.5 shrink-0 relative">
-            <button
-              type="button"
-              onClick={() => {
-                toggleProfile();
-                if (dockApiRef.current && activePreset === "simulation") {
-                  const nextProfile: WorkspaceProfile = isOpvEcosystem ? "standard" : "opv_ecosystem";
-                  applyPresetLayout(dockApiRef.current, "simulation", nextProfile);
-                }
-              }}
-              title="切换工作区模式：通用 MD（默认 GROMACS/DynaMol 通用工作流）或 OPV 生态联动模式"
-              className="gmx-btn gmx-btn-sm hidden xl:inline-flex"
-            >
-              <span>{isOpvEcosystem ? "模式: OPV 生态" : "模式: 通用 MD"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("ecosystem")}
-              title="打开 GROMACS + DynaMol 双引擎与 8 仓库生态联动中枢"
-              className="gmx-btn gmx-btn-sm inline-flex"
-            >
-              <Cpu className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-              双引擎联动
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("tuner")}
-              title="打开 GPU 硬件预检 (sm_120)、MDP 隐形同步医生与单卡双并发调优器"
-              className="gmx-btn gmx-btn-sm hidden md:inline-flex"
-            >
-              <Gauge className="w-3.5 h-3.5" style={{ color: "var(--ok)" }} />
-              GPU 调优
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("omni")}
-              title="打开 GROMACS 90+ 官方全命令库与自定义命令行控制台"
-              className="gmx-btn gmx-btn-sm inline-flex"
-            >
-              <Terminal className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-              全命令库 (90+)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openOrFocusPanel("viewer3d", { floating: true })}
-              title="将 3D 分子视口弹出为独立自由浮窗"
-              className="gmx-btn gmx-btn-sm hidden md:inline-flex"
-            >
-              <Box className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-              浮窗 3D
-            </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setPanelMenuOpen((v) => !v)}
-                className="gmx-btn gmx-btn-sm"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                打开面板
-              </button>
-
-              {panelMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setPanelMenuOpen(false)}
-                  />
-                  <div
-                    className="absolute right-0 mt-1.5 w-60 rounded-xl p-1.5 z-50 space-y-0.5"
-                    style={{
-                      backgroundColor: "var(--bg-panel)",
-                      border: "1px solid var(--border-strong)",
-                      boxShadow: "var(--shadow-md)",
-                    }}
-                  >
-                    <div
-                      className="px-2 py-1 text-[10.5px] font-semibold"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      打开或聚焦任意自由面板
-                    </div>
-                    {(Object.keys(PANEL_CATALOG) as PanelId[]).map((pid) => (
-                      <div
-                        key={pid}
-                        className="flex items-center justify-between rounded-md hover:bg-[var(--bg-hover)] px-2 py-1 text-xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            openOrFocusPanel(pid);
-                            setPanelMenuOpen(false);
-                          }}
-                          className="flex-1 text-left"
-                        >
-                          {PANEL_CATALOG[pid].title}
-                        </button>
-                        <button
-                          type="button"
-                          title="以独立浮窗打开"
-                          onClick={() => {
-                            openOrFocusPanel(pid, { floating: true });
-                            setPanelMenuOpen(false);
-                          }}
-                          className="p-1 rounded hover:bg-[var(--bg-active)]"
-                          style={{ color: "var(--text-muted)" }}
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setServerModalOpen(true)}
-              className="gmx-btn gmx-btn-sm"
-              title="切换本地 / WSL2 / Linux SSH 计算通道"
-            >
-              <Server className="w-3.5 h-3.5" style={{ color: "var(--ok)" }} />
-              <span className="hidden xl:inline">{targetBadge}</span>
-            </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setThemeMenuOpen((v) => !v)}
-                title="切换 9 套科研主题、字体预设与全站字号 (12–26px)"
-                className="gmx-btn gmx-btn-sm"
-              >
-                <Palette className="w-3.5 h-3.5" style={{ color: "var(--accent)" }} />
-                <span>{currentThemeMeta.label} ▾</span>
-              </button>
-
-              {themeMenuOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    onClick={() => setThemeMenuOpen(false)}
-                  />
-                  <div
-                    className="absolute right-0 mt-1.5 w-72 rounded-xl p-2 z-50 space-y-2 max-h-[78vh] overflow-y-auto"
-                    style={{
-                      backgroundColor: "var(--bg-panel)",
-                      border: "1px solid var(--border-strong)",
-                      boxShadow: "var(--shadow-md)",
-                    }}
-                  >
-                    <div
-                      className="px-1.5 text-[11px] font-semibold"
-                      style={{ color: "var(--text-muted)" }}
-                    >
-                      界面配色方案 (9 套：3 浅 / 6 暗)
-                    </div>
-                    <div className="grid grid-cols-1 gap-0.5">
-                      {THEME_OPTIONS.map((opt) => {
-                        const active = theme === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setTheme(opt.id)}
-                            className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs transition hover:bg-[var(--bg-hover)]"
-                            style={
-                              active
-                                ? {
-                                    backgroundColor: "var(--accent-soft)",
-                                    color: "var(--accent)",
-                                  }
-                                : undefined
-                            }
-                          >
-                            <span
-                              className="w-3 h-3 rounded-full shrink-0 border"
-                              style={{
-                                backgroundColor: opt.swatch,
-                                borderColor: "var(--border-strong)",
-                              }}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="font-semibold leading-tight flex items-center justify-between gap-1">
-                                <span>{opt.label}</span>
-                                <span
-                                  className="text-[10px] font-normal"
-                                  style={{ color: "var(--text-muted)" }}
-                                >
-                                  {opt.polarity === "light" ? "浅" : "暗"}
-                                </span>
-                              </div>
-                              <div
-                                className="text-[10.5px] truncate"
-                                style={{ color: "var(--text-muted)" }}
-                              >
-                                {opt.desc}
-                              </div>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div
-                      className="pt-2 space-y-2"
-                      style={{ borderTop: "1px solid var(--border-subtle)" }}
-                    >
-                      <div>
-                        <label className="gmx-label">字体预设 (Windows ClearType 原生渲染)</label>
-                        <select
-                          value={appearance.fontPreset}
-                          onChange={(e) =>
-                            setAppearance((prev) => ({ ...prev, fontPreset: e.target.value }))
-                          }
-                          className="gmx-select"
-                        >
-                          {FONT_PRESETS.map((fp) => (
-                            <option key={fp.id} value={fp.id}>
-                              {fp.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <div className="flex items-center justify-between text-[11px] mb-1">
-                          <span style={{ color: "var(--text-secondary)" }}>全站字号缩放</span>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAppearance((prev) => ({ ...prev, fontSize: DEFAULT_FONT_SIZE }))
-                            }
-                            className="font-mono hover:underline"
-                            style={{ color: "var(--accent)" }}
-                          >
-                            {appearance.fontSize}px (复位)
-                          </button>
-                        </div>
-                        <input
-                          type="range"
-                          min={MIN_FONT_SIZE}
-                          max={MAX_FONT_SIZE}
-                          step={1}
-                          value={appearance.fontSize}
-                          onChange={(e) =>
-                            setAppearance((prev) => ({
-                              ...prev,
-                              fontSize: clampFontSize(Number(e.target.value)),
-                            }))
-                          }
-                          className="w-full"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
-        </header>
-
-        {/* ── 100% 自由停靠 / 分屏 / 最大化 / 浮窗工作台（彻底告别死面板） ─── */}
         <main className="flex-1 min-h-0 w-full relative isolate z-0">
           <DockviewReact
             className="gmx-dockview w-full h-full"
@@ -1212,71 +374,30 @@ export const App: React.FC = () => {
           onResetPreset={switchPreset}
         />
 
-        {/* Modals */}
-        <ServerChannelModal
-          open={serverModalOpen}
+        <StudioModals
           lang={lang}
+          theme={theme}
           workDir={workDir}
           target={target}
-          onChangeTarget={(newT) => {
-            setTarget(newT);
-            appendLog("system", `计算通道已切换至: ${newT.type}`);
-          }}
+          serverModalOpen={serverModalOpen}
+          paletteOpen={paletteOpen}
+          folderModalOpen={folderModalOpen}
+          auditModal={auditModal}
+          onSetTarget={setTarget}
+          onSetTheme={setTheme}
+          onSetWorkDir={setWorkDir}
+          onCloseServerModal={() => setServerModalOpen(false)}
+          onClosePalette={() => setPaletteOpen(false)}
+          onCloseFolderModal={() => setFolderModalOpen(false)}
+          onResetAuditModal={() =>
+            setAuditModal({ open: false, maxwarn: 0, onApproved: null })
+          }
+          onOpenPanel={openOrFocusPanel}
+          onOpenServerModal={() => setServerModalOpen(true)}
           onOpenStructure3D={openStructureIn3D}
           onOpenXvg={openXvgInCanvas}
           onRefreshWorkspace={refreshWorkspace}
           onLog={appendLog}
-          onClose={() => setServerModalOpen(false)}
-        />
-
-        <MaxwarnAuditModal
-          open={auditModal.open}
-          lang={lang}
-          requestedMaxwarn={auditModal.maxwarn}
-          rawWarnings=""
-          onClose={() => setAuditModal({ open: false, maxwarn: 0, onApproved: null })}
-          onConfirm={async (reason) => {
-            try {
-              const manifestPath = await recordMaxwarnOverride({
-                workDir,
-                stepName: "md_pipeline",
-                maxwarn: auditModal.maxwarn,
-                reason,
-                gromppOutput: "",
-                command: "gmx grompp",
-              });
-              appendLog(
-                "system",
-                `已记录 -maxwarn ${auditModal.maxwarn} 放行理由至 ${manifestPath}`
-              );
-              const cb = auditModal.onApproved;
-              setAuditModal({ open: false, maxwarn: 0, onApproved: null });
-              cb?.();
-            } catch (err) {
-              appendLog("stderr", `Manifest 写入失败: ${err}`);
-            }
-          }}
-        />
-
-        <CommandPalette
-          open={paletteOpen}
-          lang={lang}
-          onClose={() => setPaletteOpen(false)}
-          onSelectTab={(tab: TabId) => {
-            openOrFocusPanel(tab as PanelId);
-          }}
-          onOpenServerModal={() => setServerModalOpen(true)}
-          onToggleTheme={cycleTheme}
-        />
-
-        <WorkspaceFolderModal
-          open={folderModalOpen}
-          currentWorkDir={workDir}
-          onSelectWorkDir={(newDir) => {
-            setWorkDir(newDir);
-            appendLog("system", `已切换工作目录: ${newDir}`);
-          }}
-          onClose={() => setFolderModalOpen(false)}
         />
       </div>
     </StudioContext.Provider>

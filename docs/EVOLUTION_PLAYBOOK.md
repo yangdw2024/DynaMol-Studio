@@ -89,3 +89,35 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign A3**: Modularize `src/App.tsx` (1,284 lines) into dedicated workspace/layout/command hooks and subcomponents with Vitest tests and modularity guards.
   - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, protein-ligand presets, JOSS `paper/paper.md` alignment).
 
+---
+
+## Run #4 — Campaign A3: `App.tsx` Modularization into `src/layout/*` + Vitest & Architecture Guard
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `a648c4e` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (local `doubao` monthly quota exhausted; `codex` model config invalid)
+- **Diagnosis**:
+  - `src/App.tsx` was the last remaining frontend monolith (**1,285 lines**), tightly coupling `StudioContext` state/helpers, Dockview group header actions, 15-panel component registry, top 44px StudioHeader bar, 9-theme/font/scale appearance popover, 4 global modal overlays, and job polling/dry-run/execution lifecycle.
+- **Implementation Summary**:
+  - Slimmed `src/App.tsx` from **1,285 lines** to **405 lines** (`-68.5%` LOC) while preserving all frontend contract identifiers (`dryRunCommands={s.dryRunCommands}`, `useWorkspaceProfile`, `DynaMol-Studio`) and zero legacy `bg-slate-*`/`uppercase` classes.
+  - Extracted 7 focused production modules under `src/layout/` (all `<= 380` lines):
+    - `src/layout/studioContext.ts` (134 lines): `StudioContextValue`, `StudioContext`, `useStudio`, and pure helpers (`formatTargetBadge`, `formatDryRunCommandLine`, `isTerminalJobStatus`, `formatJobCancelMessage`, `computeFloatingBounds`, `getNextThemeId`).
+    - `src/layout/GroupHeaderActions.tsx` (95 lines): Dockview floating pop-out and maximize/restore header actions.
+    - `src/layout/panelRegistry.tsx` (239 lines): `CORE_PANEL_COMPONENTS` for 15 dockable panels.
+    - `src/layout/StudioHeader.tsx` (295 lines): 44px top header bar (brand, workspace picker, demo seeder, 4 layout presets, profile switcher, dual-engine/GPU tuner/omni/floating-3D buttons, Add Panel menu, Server Channel button).
+    - `src/layout/ThemeMenuPopover.tsx` (176 lines): 9-theme switcher, Windows ClearType font presets, and 12–26px site-wide scale slider.
+    - `src/layout/StudioModals.tsx` (139 lines): Consolidated `ServerChannelModal`, `MaxwarnAuditModal`, `CommandPalette`, and `WorkspaceFolderModal` wiring.
+    - `src/layout/useStudioJobs.ts` (155 lines): Job polling, `nativeReady` probe, `handleDryRun`, `handleExecuteCommands`, and `handleStopActiveJob`.
+  - Added 7 Vitest unit tests in `src/layout/__tests__/studioContext.test.ts` (146 lines) covering all pure helpers and `PANEL_CATALOG`.
+  - Added `test_app_tsx_modularized` architecture guard in `tests/test_architecture_modularity.py` enforcing `src/App.tsx <= 420` lines, presence of required `src/layout/` modules, and every production module under `src/layout/` `<= 380` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **107/107 passed** (4 test files: 41 `viewportMath` + 41 `mdPipeline` + 18 `coreUtils` + 7 `studioContext`)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,291 modules, 5.54s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **16/16 passed**
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **109/109 passed** (`gmx-core` 58 + `hardening_matrix` 34 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, biomolecular protein-ligand presets, JOSS `paper/paper.md` alignment).
+  - **Campaign B2**: `ai_bridge.rs` security & regression test expansion.
+
+

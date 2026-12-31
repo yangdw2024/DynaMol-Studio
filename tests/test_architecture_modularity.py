@@ -115,6 +115,37 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"Viewport production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_app_tsx_modularized(self):
+        app_path = REPO_ROOT / "src" / "App.tsx"
+        app_lines = len(app_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            app_lines,
+            420,
+            f"src/App.tsx must stay a slim orchestrator (got {app_lines} lines)",
+        )
+
+        layout_dir = REPO_ROOT / "src" / "layout"
+        required = [
+            layout_dir / "studioContext.ts",
+            layout_dir / "GroupHeaderActions.tsx",
+            layout_dir / "panelRegistry.tsx",
+            layout_dir / "StudioHeader.tsx",
+            layout_dir / "useStudioJobs.ts",
+            layout_dir / "__tests__" / "studioContext.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized layout module: {module.name}")
+
+        for module in layout_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"Layout production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
