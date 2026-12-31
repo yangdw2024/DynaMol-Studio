@@ -39,3 +39,28 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign A2**: Modularize `src/App.tsx` (1,284 lines) and/or `src/panels/MoleculeViewport3D.tsx` (1,211 lines) with Vitest coverage and contract guards.
   - **Campaign B1**: Harden `crates/gmx-mcp/src/bin/gmx-studio-daemon.rs` HTTP/1.1 streaming & boundary handling + `ai_bridge.rs` regression tests.
   - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, protein-ligand presets, JOSS `paper/paper.md` alignment).
+
+---
+
+## Run #2 — Campaign A2: `MoleculeViewport3D.tsx` Modularization & Pure Geometry/Styling Extraction
+- **Date**: 2026-12-30
+- **Baseline HEAD**: `a5eb6ea` (v0.5.0)
+- **Dispatched Agent**: `doubao` (`person-deepseek-v4-pro-ga-260813`, high effort; note: `doubao` monthly quota subsequently exhausted on other workspaces at `2026-12-31T04:12Z` — route future heavy dispatches to `agy` or `gemini` until quota resets)
+- **Diagnosis**:
+  - `src/panels/MoleculeViewport3D.tsx` was a 1,212-line monolith combining 3Dmol lifecycle, XTC/DMTJ binary trajectory streaming & ring cache, triclinic/orthorhombic unit-cell geometry, Z-cut plane math, toolbar controls, trajectory playback bar, and overlay HUD.
+- **Implementation Summary**:
+  - Slimmed `src/panels/MoleculeViewport3D.tsx` from **1,212 lines** to **407 lines** (`-66.4%` LOC) while preserving all 4 contract identifiers (`licorice`, `labelScope`, `autoContrastTextColor`, `applyViewPreset`) and all 3Dmol/XTC/DMTJ behaviors.
+  - Created 6 focused production modules under `src/panels/viewport3d/` (all `<= 380` lines): `types.ts` (42), `viewportMath.ts` (210), `ViewportOverlayHud.tsx` (151), `TrajectoryPlayerBar.tsx` (164), `ViewportToolbar.tsx` (308), `useViewportStreaming.ts` (359).
+  - Added 41 Vitest unit tests in `src/panels/viewport3d/__tests__/viewportMath.test.ts` (270 lines) covering all 9 themes, path joining, orthorhombic & triclinic 12-edge unit-cell geometry, Z-cut bounds, auto-LOD style resolution, style/color specs, frame cache keys, clamping, and prefetch wraparound.
+  - Added `test_molecule_viewport_3d_modularized` architecture guard in `tests/test_architecture_modularity.py` enforcing `MoleculeViewport3D.tsx <= 450` lines and each production submodule `<= 380` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **100/100 passed** (3 test files: 41 `viewportMath` + 41 `mdPipeline` + 18 `coreUtils`)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,284 modules, 5.53s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **15/15 passed**
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **99/99 passed** (`gmx-core` 58 + `hardening_matrix` 34 + `gmx-mcp` 1 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign A3**: Modularize `src/App.tsx` (1,284 lines) into dedicated workspace/layout/command hooks and subcomponents with Vitest tests and modularity guards.
+  - **Campaign B1**: Harden `crates/gmx-mcp/src/bin/gmx-studio-daemon.rs` (658 lines) HTTP/1.1 streaming & boundary handling + `ai_bridge.rs` regression tests.
+  - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, protein-ligand presets, JOSS `paper/paper.md` alignment).

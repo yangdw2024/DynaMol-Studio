@@ -84,6 +84,37 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"Missing modularized MdPipeline module: {module}",
             )
 
+    def test_molecule_viewport_3d_modularized(self):
+        vp = REPO_ROOT / "src" / "panels" / "MoleculeViewport3D.tsx"
+        vp_lines = len(vp.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            vp_lines,
+            450,
+            f"MoleculeViewport3D.tsx must stay a slim orchestrator (got {vp_lines} lines)",
+        )
+
+        viewport_dir = REPO_ROOT / "src" / "panels" / "viewport3d"
+        required = [
+            viewport_dir / "types.ts",
+            viewport_dir / "viewportMath.ts",
+            viewport_dir / "ViewportToolbar.tsx",
+            viewport_dir / "TrajectoryPlayerBar.tsx",
+            viewport_dir / "ViewportOverlayHud.tsx",
+            viewport_dir / "__tests__" / "viewportMath.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized viewport module: {module.name}")
+
+        for module in viewport_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"Viewport production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
