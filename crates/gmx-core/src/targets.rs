@@ -863,11 +863,16 @@ pub fn build_slurm_sbatch_script(cfg: &SlurmJobConfig) -> String {
 pub struct PbsJobConfig {
     pub job_name: String,
     pub queue: String,
+    #[serde(alias = "select_nodes")]
     pub nodes: u32,
+    #[serde(alias = "ncpus")]
     pub ncpus_per_node: u32,
+    #[serde(alias = "mpiprocs")]
     pub mpiprocs_per_node: u32,
+    #[serde(alias = "gpus")]
     pub ngpus_per_node: u32,
     pub walltime: String,
+    #[serde(alias = "env_script")]
     pub remote_env_script: Option<String>,
     pub remote_workdir: String,
     pub commands: Vec<CommandSpec>,

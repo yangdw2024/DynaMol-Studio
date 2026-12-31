@@ -10,6 +10,9 @@ pub struct BiomolPresetSummary {
     pub ensemble: String,
     pub default_temp_k: f64,
     pub default_tc_grps: String,
+    pub default_nsteps: i64,
+    pub default_dt: f64,
+    pub recommended_tc_grps: String,
     pub description: String,
 }
 
@@ -23,6 +26,9 @@ pub fn list_biomolecular_mdp_presets() -> Vec<BiomolPresetSummary> {
             ensemble: "EM".into(),
             default_temp_k: 310.0,
             default_tc_grps: "System".into(),
+            default_nsteps: 50_000,
+            default_dt: 0.002,
+            recommended_tc_grps: "System".into(),
             description: "Steepest-descent minimization (emtol=1000 kJ/mol/nm, Verlet/PME 1.2 nm) for solvated protein-ligand complexes.".into(),
         },
         BiomolPresetSummary {
@@ -32,6 +38,9 @@ pub fn list_biomolecular_mdp_presets() -> Vec<BiomolPresetSummary> {
             ensemble: "NVT".into(),
             default_temp_k: 310.0,
             default_tc_grps: "Protein_LIG Water_and_ions".into(),
+            default_nsteps: 50_000,
+            default_dt: 0.002,
+            recommended_tc_grps: "Protein_LIG Water_and_ions".into(),
             description: "Position-restrained (-DPOSRES -DPOSRES_LIG) V-rescale NVT heating with dual thermostat groups.".into(),
         },
         BiomolPresetSummary {
@@ -41,6 +50,9 @@ pub fn list_biomolecular_mdp_presets() -> Vec<BiomolPresetSummary> {
             ensemble: "NPT".into(),
             default_temp_k: 310.0,
             default_tc_grps: "Protein_LIG Water_and_ions".into(),
+            default_nsteps: 100_000,
+            default_dt: 0.002,
+            recommended_tc_grps: "Protein_LIG Water_and_ions".into(),
             description: "Position-restrained C-rescale NPT density equilibration (refcoord_scaling=com, tau_p=2.0 ps).".into(),
         },
         BiomolPresetSummary {
@@ -50,6 +62,9 @@ pub fn list_biomolecular_mdp_presets() -> Vec<BiomolPresetSummary> {
             ensemble: "NPT".into(),
             default_temp_k: 310.0,
             default_tc_grps: "Protein_LIG Water_and_ions".into(),
+            default_nsteps: 500_000,
+            default_dt: 0.002,
+            recommended_tc_grps: "Protein_LIG Water_and_ions".into(),
             description: "Unrestrained production NPT MD with V-rescale + Parrinello-Rahman, compressed XTC output, and DispCorr=EnerPres.".into(),
         },
         BiomolPresetSummary {
@@ -59,6 +74,9 @@ pub fn list_biomolecular_mdp_presets() -> Vec<BiomolPresetSummary> {
             ensemble: "NPT (semi-isotropic)".into(),
             default_temp_k: 310.0,
             default_tc_grps: "Protein_MEMB Water_and_ions".into(),
+            default_nsteps: 500_000,
+            default_dt: 0.002,
+            recommended_tc_grps: "Protein_MEMB Water_and_ions".into(),
             description: "Semi-isotropic Parrinello-Rahman (tau_p=5.0 ps, xy/z decoupled) for lipid bilayer membrane-protein systems.".into(),
         },
     ]

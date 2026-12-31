@@ -256,6 +256,29 @@ export interface SlurmJobConfig {
   commands: CommandSpec[];
 }
 
+export interface BiomolPresetSummary {
+  id: string;
+  label: string;
+  stage: string;
+  description: string;
+  default_nsteps: number;
+  default_dt: number;
+  recommended_tc_grps: string;
+}
+
+export interface PbsJobConfig {
+  job_name: string;
+  queue: string;
+  select_nodes: number;
+  ncpus: number;
+  mpiprocs: number;
+  gpus: number;
+  walltime: string;
+  remote_workdir: string;
+  env_script: string | null;
+  commands: CommandSpec[];
+}
+
 export interface SolventDeleteResult {
   removed_molecules: number;
   remaining_solvent_molecules: number;
@@ -667,5 +690,4 @@ export interface MdpDiffProposal {
   patched_mdp: string;
   summary: string;
 }
-
 

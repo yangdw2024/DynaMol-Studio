@@ -28,8 +28,8 @@ use crate::{
     edr::inspect_edr_summary,
     jobs::Jobs,
     mdp::{
-        build_annealing_mdp_with_groups, build_plumed_abf_with_cv, build_plumed_metad_with_cv,
-        build_simple_mdp_with_opts,
+        build_annealing_mdp_with_groups, build_biomolecular_mdp_preset, build_plumed_abf_with_cv,
+        build_plumed_metad_with_cv, build_simple_mdp_with_opts, list_biomolecular_mdp_presets,
     },
     mmpbsa::{build_mmpbsa_in, build_mmpbsa_run_command, parse_mmpbsa_results_dat, MmpbsaConfig},
     runner::{
@@ -38,11 +38,11 @@ use crate::{
     },
     sa::{delete_solvent_molecules_gro, rollback_backup_file, SolventDeleteStrategy},
     targets::{
-        backup_before_overwrite, build_remote_cluster_probe_cmd, build_remote_list_dir_cmd,
-        build_remote_tail_cmd, build_scheduler_cancel_cmd, build_scheduler_status_cmd,
-        build_scheduler_submit_cmd, build_scp_pull_command, build_slurm_sbatch_script,
-        build_ssh_command, build_ssh_daemon_tunnel_cmd, validate_safe_env_script_path,
-        ExecutionTarget, SlurmJobConfig, SshProfile,
+        backup_before_overwrite, build_pbs_script, build_remote_cluster_probe_cmd,
+        build_remote_list_dir_cmd, build_remote_tail_cmd, build_scheduler_cancel_cmd,
+        build_scheduler_status_cmd, build_scheduler_submit_cmd, build_scp_pull_command,
+        build_slurm_sbatch_script, build_ssh_command, build_ssh_daemon_tunnel_cmd,
+        validate_safe_env_script_path, ExecutionTarget, PbsJobConfig, SlurmJobConfig, SshProfile,
     },
     telemetry::{
         build_resume_mdrun_command, parse_md_telemetry_chunk, read_md_telemetry_incremental,
@@ -379,6 +379,27 @@ pub async fn dispatch_studio_rpc(
                 }
             };
             Ok(Value::String(out))
+        }
+        "list_biomolecular_mdp_presets_cmd" => {
+            serde_json::to_value(list_biomolecular_mdp_presets()).map_err(|e| e.to_string())
+        }
+        "build_biomolecular_mdp_preset_cmd" => {
+            let preset_id = str_arg("presetId", "preset_id");
+            let temp_k = f64_arg("tempK", "temp_k", 300.0);
+            let nsteps = get_val(args, "nsteps", "nsteps")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(50_000);
+            let dt = f64_arg("dt", "dt", 0.002);
+            let press_bar = f64_arg("pressBar", "press_bar", 1.0);
+            build_biomolecular_mdp_preset(preset_id, dt, nsteps, temp_k, press_bar, None)
+                .map(Value::String)
+                .map_err(|e| e.to_string())
+        }
+        "build_pbs_script_cmd" => {
+            let cfg: PbsJobConfig =
+                serde_json::from_value(args.get("cfg").cloned().unwrap_or(Value::Null))
+                    .map_err(|e| e.to_string())?;
+            Ok(Value::String(build_pbs_script(&cfg)))
         }
         "build_mmpbsa_in_cmd" => {
             let cfg: MmpbsaConfig =

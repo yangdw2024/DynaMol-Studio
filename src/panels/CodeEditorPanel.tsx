@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { FileCode2, RefreshCw, Save, Sparkles } from "lucide-react";
 import { buildMdpFile, readFile, writeFile } from "../services/tauriBridge";
+import { buildBiomolecularMdpPreset, listBiomolecularMdpPresets } from "../services/bridge/simulation";
+import type { BiomolPresetSummary } from "../types/gromacs";
 
 interface CodeEditorPanelProps {
   workDir: string;
@@ -26,6 +28,8 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
   const [content, setContent] = useState("");
   const [dirty, setDirty] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [biomolPresets, setBiomolPresets] = useState<BiomolPresetSummary[]>([]);
+  const [selectedBiomolPreset, setSelectedBiomolPreset] = useState("");
 
   const loadCurrent = async (fileName: string) => {
     if (!fileName) return;
@@ -46,6 +50,15 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
       loadCurrent(activeFile);
     }
   }, [workDir, activeFile]);
+
+  useEffect(() => {
+    listBiomolecularMdpPresets()
+      .then((presets) => {
+        setBiomolPresets(presets);
+        setSelectedBiomolPreset((current) => current || presets[0]?.id || "");
+      })
+      .catch((err) => onLog("stderr", `加载生物分子 MDP 预设失败: ${err}`));
+  }, []);
 
   const handleSave = async () => {
     if (!activeFile) return;
@@ -71,6 +84,25 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
     setContent(txt);
     setDirty(true);
     onLog("system", `已加载标准 ${kind}.mdp 参数模板（点击保存写入磁盘）`);
+  };
+
+  const handleInsertBiomolPreset = async (presetId: string) => {
+    if (!presetId) return;
+    const preset = biomolPresets.find((item) => item.id === presetId);
+    try {
+      const txt = await buildBiomolecularMdpPreset({
+        presetId,
+        tempK: 300,
+        nsteps: preset?.default_nsteps,
+        dt: preset?.default_dt,
+        pressBar: 1,
+      });
+      setContent(txt);
+      setDirty(true);
+      onLog("system", `已加载生物分子 ${preset?.label || presetId} MDP 预设（点击保存写入磁盘）`);
+    } catch (err) {
+      onLog("stderr", `加载生物分子 MDP 预设失败 (${presetId}): ${err}`);
+    }
   };
 
   return (
@@ -118,6 +150,23 @@ export const CodeEditorPanel: React.FC<CodeEditorPanelProps> = ({
               {k.toUpperCase()} 模板
             </button>
           ))}
+          <select
+            value={selectedBiomolPreset}
+            onChange={(e) => {
+              setSelectedBiomolPreset(e.target.value);
+              void handleInsertBiomolPreset(e.target.value);
+            }}
+            className="gmx-input h-7 max-w-[230px] text-[11px]"
+            title="插入生物分子 MDP 预设"
+            aria-label="生物分子 MDP 预设"
+          >
+            <option value="">生物分子预设</option>
+            {biomolPresets.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             onClick={() => loadCurrent(activeFile)}

@@ -1,10 +1,12 @@
 use gmx_core::autotuner::lint_and_tune_mdp;
 use gmx_core::mdp::{build_biomolecular_mdp_preset, list_biomolecular_mdp_presets};
+use gmx_core::rpc::{dispatch_studio_rpc, StudioRpcState};
 use gmx_core::runner::CommandSpec;
 use gmx_core::targets::{
     build_pbs_script, build_scheduler_cancel_cmd, build_scheduler_status_cmd,
     build_slurm_sbatch_script, PbsJobConfig, SlurmJobConfig,
 };
+use serde_json::json;
 
 #[test]
 fn slurm_script_emits_directives_gpus_and_posix_quoting() {
@@ -244,4 +246,66 @@ fn biomolecular_presets_sanitize_invalid_numbers_and_reject_unknown_id() {
     assert!(
         build_biomolecular_mdp_preset("unknown_preset", 0.002, 1000, 300.0, 1.0, None).is_err()
     );
+}
+
+#[tokio::test]
+async fn biomolecular_preset_rpc_roundtrip_exposes_five_presets() {
+    let value = dispatch_studio_rpc(
+        &StudioRpcState::default(),
+        "list_biomolecular_mdp_presets_cmd",
+        &json!({}),
+    )
+    .await
+    .expect("list RPC should succeed");
+    assert_eq!(value.as_array().map(Vec::len), Some(5));
+}
+
+#[tokio::test]
+async fn biomolecular_preset_rpc_roundtrip_builds_and_rejects_unknown() {
+    let state = StudioRpcState::default();
+    let value = dispatch_studio_rpc(
+        &state,
+        "build_biomolecular_mdp_preset_cmd",
+        &json!({ "presetId": "protein_ligand_npt", "tempK": 310.0, "nsteps": 50000, "dt": 0.002, "pressBar": 1.0 }),
+    )
+    .await
+    .expect("valid preset RPC should succeed");
+    let mdp = value.as_str().expect("MDP RPC should return a string");
+    assert!(mdp.contains("C-rescale"));
+    assert!(mdp.contains("Protein_LIG"));
+
+    let error = dispatch_studio_rpc(
+        &state,
+        "build_biomolecular_mdp_preset_cmd",
+        &json!({ "preset_id": "not_a_preset" }),
+    )
+    .await;
+    assert!(error.is_err());
+}
+
+#[tokio::test]
+async fn pbs_script_rpc_roundtrip_accepts_frontend_aliases() {
+    let value = dispatch_studio_rpc(
+        &StudioRpcState::default(),
+        "build_pbs_script_cmd",
+        &json!({
+            "cfg": {
+                "job_name": "protein_md",
+                "queue": "gpuq",
+                "select_nodes": 1,
+                "ncpus": 16,
+                "mpiprocs": 2,
+                "gpus": 1,
+                "walltime": "12:00:00",
+                "remote_workdir": "/scratch/protein_md",
+                "env_script": null,
+                "commands": [{ "program": "gmx", "args": ["mdrun"], "stdin": null, "description": "mdrun" }]
+            }
+        }),
+    )
+    .await
+    .expect("PBS RPC should succeed");
+    let script = value.as_str().expect("PBS RPC should return a string");
+    assert!(script.contains("#PBS -N protein_md"));
+    assert!(script.contains("ngpus=1"));
 }

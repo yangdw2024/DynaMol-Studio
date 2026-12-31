@@ -175,5 +175,32 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign C2**: Expose `list_biomolecular_mdp_presets` / `build_biomolecular_mdp_preset` & `build_pbs_script` in Rust RPC, MCP/Tauri bridge, and frontend UI with matching Vitest + architecture/contract tests.
   - **Campaign D1**: Publication plotting & scientific analysis hardening (`xvg.rs`, `edr.rs`, `PlotTab.tsx` modularization & regression coverage).
 
+---
+
+## Run #7 — Campaign C2: End-to-End Biomolecular MDP Presets & PBS Script RPC/Bridge/UI Wiring
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `5059b4b` (v0.5.0)
+- **Dispatched Agent**: `codex` (`D:\nodejs\codex.cmd`, v0.148.0, `gpt-5.6-luna`; auto-fallback to Git Bash on Windows sandbox `pwsh.exe` alias)
+- **Diagnosis**:
+  - Run #5 implemented `PbsJobConfig` / `build_pbs_script` (`targets.rs`) and 5 community-standard biomolecular `.mdp` presets (`list_biomolecular_mdp_presets` / `build_biomolecular_mdp_preset` in `mdp.rs`), but they were not yet exposed through `dispatch_studio_rpc`, the frontend TypeScript bridge, or the live editor UI.
+- **Implementation Summary**:
+  - Wired 3 new RPC commands in `crates/gmx-core/src/rpc.rs` (`0 .unwrap()`): `list_biomolecular_mdp_presets_cmd`, `build_biomolecular_mdp_preset_cmd`, and `build_pbs_script_cmd`.
+  - Extended `BiomolPresetSummary` in `crates/gmx-core/src/mdp.rs` (`label`, `stage`, `default_nsteps`, `default_dt`, `recommended_tc_grps`) and added frontend wire-alias compatibility to `PbsJobConfig` in `crates/gmx-core/src/targets.rs` while preserving all existing Rust tests.
+  - Added 3 async RPC roundtrip integration tests to `crates/gmx-core/tests/scheduler_and_biomol_matrix.rs` (8 → 11 tests).
+  - Added `BiomolPresetSummary` & `PbsJobConfig` types in `src/types/gromacs.ts`, exported `listBiomolecularMdpPresets` / `buildBiomolecularMdpPreset` in `src/services/bridge/simulation.ts`, and exported `buildPbsScript` in `src/services/bridge/remoteAndAi.ts` with clean browser-preview fallbacks (all bridge modules well within `<= 550` line bounds).
+  - Wired live biomolecular preset selector dropdown into `src/panels/CodeEditorPanel.tsx` using CSS theme variables (zero legacy `bg-slate-*`/`uppercase` classes), marking editor state dirty and logging via `onLog`.
+  - Added `src/services/bridge/__tests__/biomolAndSchedulerBridge.test.ts` (3 Vitest tests covering browser-preview fallbacks for biomolecular presets, Slurm, and PBS script builders).
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **129/129 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **110/110 passed** (5 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,291 modules, 5.18s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **16/16 passed** (`test_gmx_core_production_zero_unwrap` & `test_frontend_rpc_commands_exist_in_rust_dispatcher` verified)
+- **Next Milestone Queue**:
+  - **Campaign D1**: Publication plotting & scientific analysis hardening (`xvg.rs`, `edr.rs`, `PlotTab.tsx` modularization & Vitest/Rust regression coverage).
+  - **Campaign C3**: Wire PBS/Slurm batch script generator preview directly into `ServerChannelModal.tsx` / SSH profile workflow with live browser/desktop rendering QA.
+
+
 
 

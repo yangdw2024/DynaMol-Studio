@@ -2,6 +2,7 @@ import type {
   AiCliBridgeInfo,
   MdpDiffProposal,
   MdTelemetrySnapshot,
+  PbsJobConfig,
   SchedulerKind,
   SlurmJobConfig,
   SshProfile,
@@ -18,6 +19,29 @@ export async function buildSlurmScript(cfg: SlurmJobConfig): Promise<string> {
     () =>
       `#!/bin/bash\n#SBATCH --job-name=${cfg.job_name}\n#SBATCH --partition=${cfg.partition}\n#SBATCH --nodes=${cfg.nodes}\n#SBATCH --gres=gpu:${cfg.gpus}\nset -euo pipefail\ncd '${cfg.remote_workdir}'\n`
   );
+}
+
+export async function buildPbsScript(cfg: PbsJobConfig): Promise<string> {
+  return invokeOrPreview<string>("build_pbs_script_cmd", { cfg }, () => {
+    const clean = (value: string) => value.replace(/[\r\n\0]/g, "_");
+    const select = `select=${Math.max(1, cfg.select_nodes)}:ncpus=${Math.max(1, cfg.ncpus)}:mpiprocs=${Math.max(1, cfg.mpiprocs)}${cfg.gpus > 0 ? `:ngpus=${cfg.gpus}` : ""}`;
+    const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
+    const lines = [
+      "#!/bin/bash",
+      `#PBS -N ${clean(cfg.job_name)}`,
+      `#PBS -q ${clean(cfg.queue)}`,
+      `#PBS -l ${select}`,
+      `#PBS -l walltime=${clean(cfg.walltime)}`,
+      "#PBS -j oe",
+      "set -euo pipefail",
+    ];
+    if (cfg.env_script?.trim()) lines.push(`source ${quote(cfg.env_script.trim())}`);
+    if (cfg.remote_workdir.trim()) lines.push(`cd -- ${quote(cfg.remote_workdir.trim())}`);
+    for (const command of cfg.commands) {
+      lines.push([quote(command.program), ...command.args.map(quote)].join(" "));
+    }
+    return `${lines.join("\n")}\n`;
+  });
 }
 
 export async function testSshConnection(params: {
