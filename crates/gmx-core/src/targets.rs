@@ -859,6 +859,66 @@ pub fn build_slurm_sbatch_script(cfg: &SlurmJobConfig) -> String {
     lines.join("\n") + "\n"
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PbsJobConfig {
+    pub job_name: String,
+    pub queue: String,
+    pub nodes: u32,
+    pub ncpus_per_node: u32,
+    pub mpiprocs_per_node: u32,
+    pub ngpus_per_node: u32,
+    pub walltime: String,
+    pub remote_env_script: Option<String>,
+    pub remote_workdir: String,
+    pub commands: Vec<CommandSpec>,
+}
+
+/// Generate a fail-closed PBS Pro / Torque batch script (`#PBS`) with sanitized directives
+/// and POSIX single-quoted environment/command invocations.
+pub fn build_pbs_script(cfg: &PbsJobConfig) -> String {
+    let clean_directive = |s: &str| s.replace(['\r', '\n', '\0'], "_");
+    let nodes = cfg.nodes.max(1);
+    let ncpus = cfg.ncpus_per_node.max(1);
+    let mpiprocs = cfg.mpiprocs_per_node.max(1);
+    let select_spec = if cfg.ngpus_per_node > 0 {
+        format!(
+            "select={nodes}:ncpus={ncpus}:mpiprocs={mpiprocs}:ngpus={}",
+            cfg.ngpus_per_node
+        )
+    } else {
+        format!("select={nodes}:ncpus={ncpus}:mpiprocs={mpiprocs}")
+    };
+
+    let mut lines = vec![
+        "#!/bin/bash".to_string(),
+        format!("#PBS -N {}", clean_directive(&cfg.job_name)),
+        format!("#PBS -q {}", clean_directive(&cfg.queue)),
+        format!("#PBS -l {select_spec}"),
+        format!("#PBS -l walltime={}", clean_directive(&cfg.walltime)),
+        "#PBS -j oe".to_string(),
+        "set -euo pipefail".to_string(),
+    ];
+    if let Some(env_s) = cfg
+        .remote_env_script
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+    {
+        lines.push(format!("source {}", posix_shell_quote(env_s.trim())));
+    }
+    if !cfg.remote_workdir.trim().is_empty() {
+        lines.push(format!(
+            "cd -- {}",
+            posix_shell_quote(cfg.remote_workdir.trim())
+        ));
+    }
+    for cmd in &cfg.commands {
+        let mut tokens = vec![posix_shell_quote(&cmd.program)];
+        tokens.extend(cmd.args.iter().map(|a| posix_shell_quote(a)));
+        lines.push(tokens.join(" "));
+    }
+    lines.join("\n") + "\n"
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

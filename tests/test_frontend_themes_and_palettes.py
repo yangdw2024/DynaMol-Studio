@@ -1,6 +1,7 @@
 """Contract checks for GROMACS Studio themes, fonts, plotting, 3D, and security guards."""
 
 import py_compile
+import re
 from pathlib import Path
 import unittest
 
@@ -285,6 +286,14 @@ class FrontendContractTests(unittest.TestCase):
         paper_bib = (REPO_ROOT / "paper" / "paper.bib").read_text(encoding="utf-8")
         self.assertNotIn("DynaMolStudio2026", paper_bib)
         self.assertIn("Humphrey1996", paper_bib)
+        cited_keys = set(re.findall(r"\[@([A-Za-z0-9_:-]+)\]", paper_md))
+        bib_keys = set(re.findall(r"@\w+\{([A-Za-z0-9_:-]+),", paper_bib))
+        self.assertTrue(cited_keys, "paper/paper.md should cite bibliography entries")
+        self.assertEqual(
+            cited_keys - bib_keys,
+            set(),
+            f"Dangling JOSS citations in paper/paper.md: {sorted(cited_keys - bib_keys)}",
+        )
         app_tsx = (REPO_ROOT / "src" / "App.tsx").read_text(encoding="utf-8")
         self.assertIn("useWorkspaceProfile", app_tsx)
         self.assertIn("DynaMol-Studio", app_tsx)

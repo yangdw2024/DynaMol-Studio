@@ -1,3 +1,312 @@
+use serde::{Deserialize, Serialize};
+
+use crate::CoreError;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct BiomolPresetSummary {
+    pub id: String,
+    pub label: String,
+    pub stage: String,
+    pub ensemble: String,
+    pub default_temp_k: f64,
+    pub default_tc_grps: String,
+    pub description: String,
+}
+
+/// Community-standard biomolecular (protein-ligand & membrane-protein) MDP presets.
+pub fn list_biomolecular_mdp_presets() -> Vec<BiomolPresetSummary> {
+    vec![
+        BiomolPresetSummary {
+            id: "protein_ligand_em".into(),
+            label: "Protein-Ligand EM (Steepest Descent)".into(),
+            stage: "em".into(),
+            ensemble: "EM".into(),
+            default_temp_k: 310.0,
+            default_tc_grps: "System".into(),
+            description: "Steepest-descent minimization (emtol=1000 kJ/mol/nm, Verlet/PME 1.2 nm) for solvated protein-ligand complexes.".into(),
+        },
+        BiomolPresetSummary {
+            id: "protein_ligand_nvt".into(),
+            label: "Protein-Ligand NVT Equilibration (310 K)".into(),
+            stage: "nvt".into(),
+            ensemble: "NVT".into(),
+            default_temp_k: 310.0,
+            default_tc_grps: "Protein_LIG Water_and_ions".into(),
+            description: "Position-restrained (-DPOSRES -DPOSRES_LIG) V-rescale NVT heating with dual thermostat groups.".into(),
+        },
+        BiomolPresetSummary {
+            id: "protein_ligand_npt".into(),
+            label: "Protein-Ligand NPT Equilibration (C-rescale)".into(),
+            stage: "npt".into(),
+            ensemble: "NPT".into(),
+            default_temp_k: 310.0,
+            default_tc_grps: "Protein_LIG Water_and_ions".into(),
+            description: "Position-restrained C-rescale NPT density equilibration (refcoord_scaling=com, tau_p=2.0 ps).".into(),
+        },
+        BiomolPresetSummary {
+            id: "protein_ligand_md".into(),
+            label: "Protein-Ligand Production MD (Parrinello-Rahman)".into(),
+            stage: "md".into(),
+            ensemble: "NPT".into(),
+            default_temp_k: 310.0,
+            default_tc_grps: "Protein_LIG Water_and_ions".into(),
+            description: "Unrestrained production NPT MD with V-rescale + Parrinello-Rahman, compressed XTC output, and DispCorr=EnerPres.".into(),
+        },
+        BiomolPresetSummary {
+            id: "membrane_npt".into(),
+            label: "Membrane-Protein Semi-Isotropic NPT".into(),
+            stage: "md".into(),
+            ensemble: "NPT (semi-isotropic)".into(),
+            default_temp_k: 310.0,
+            default_tc_grps: "Protein_MEMB Water_and_ions".into(),
+            description: "Semi-isotropic Parrinello-Rahman (tau_p=5.0 ps, xy/z decoupled) for lipid bilayer membrane-protein systems.".into(),
+        },
+    ]
+}
+
+/// Build a GPU-friendly, MDP-Doctor-clean biomolecular `.mdp` preset for protein-ligand or membrane systems.
+pub fn build_biomolecular_mdp_preset(
+    preset_id: &str,
+    dt: f64,
+    nsteps: i64,
+    temp_k: f64,
+    press_bar: f64,
+    tc_grps_override: Option<&str>,
+) -> Result<String, CoreError> {
+    let safe_dt = if dt.is_finite() && dt > 0.0 {
+        dt
+    } else {
+        0.002
+    };
+    let safe_temp = if temp_k.is_finite() && temp_k > 0.0 {
+        temp_k
+    } else {
+        310.0
+    };
+    let safe_press = if press_bar.is_finite() && press_bar > 0.0 {
+        press_bar
+    } else {
+        1.0
+    };
+
+    let format_thermostat = |default_groups: &str| -> (String, String, String) {
+        let groups: Vec<&str> = tc_grps_override
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(default_groups)
+            .split_whitespace()
+            .collect();
+        let count = groups.len().max(1);
+        let tc_grps_str = if groups.is_empty() {
+            default_groups.to_string()
+        } else {
+            groups.join(" ")
+        };
+        let tau_t_str = std::iter::repeat_n("0.1", count)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let ref_t_str = std::iter::repeat_n(format!("{safe_temp}"), count)
+            .collect::<Vec<_>>()
+            .join(" ");
+        (tc_grps_str, tau_t_str, ref_t_str)
+    };
+
+    match preset_id.trim() {
+        "protein_ligand_em" => {
+            let steps = if nsteps > 0 { nsteps } else { 50_000 };
+            Ok(format!(
+                "; protein_ligand_em.mdp (Biomolecular Complex EM)\n\
+integrator              = steep\n\
+emtol                   = 1000.0\n\
+emstep                  = 0.01\n\
+nsteps                  = {steps}\n\
+nstlist                 = 20\n\
+cutoff-scheme           = Verlet\n\
+coulombtype             = PME\n\
+rcoulomb                = 1.2\n\
+rvdw                    = 1.2\n\
+DispCorr                = EnerPres\n\
+pbc                     = xyz\n"
+            ))
+        }
+        "protein_ligand_nvt" => {
+            let steps = if nsteps > 0 {
+                nsteps
+            } else {
+                (100.0 / safe_dt).round() as i64
+            };
+            let (tc_grps_str, tau_t_str, ref_t_str) =
+                format_thermostat("Protein_LIG Water_and_ions");
+            Ok(format!(
+                "; protein_ligand_nvt.mdp (Biomolecular Complex NVT)\n\
+define                  = -DPOSRES -DPOSRES_LIG\n\
+integrator              = md\n\
+dt                      = {safe_dt}\n\
+nsteps                  = {steps}\n\
+nstxout                 = 0\n\
+nstvout                 = 0\n\
+nstxout-compressed      = 5000\n\
+nstenergy               = 1000\n\
+nstlog                  = 1000\n\
+nstlist                 = 100\n\
+nstcomm                 = 100\n\
+cutoff-scheme           = Verlet\n\
+coulombtype             = PME\n\
+rcoulomb                = 1.2\n\
+rvdw                    = 1.2\n\
+DispCorr                = EnerPres\n\
+pbc                     = xyz\n\
+constraints             = h-bonds\n\
+constraint_algorithm    = lincs\n\
+lincs_iter              = 1\n\
+lincs_order             = 4\n\
+tcoupl                  = V-rescale\n\
+tc-grps                 = {tc_grps_str}\n\
+tau_t                   = {tau_t_str}\n\
+ref_t                   = {ref_t_str}\n\
+pcoupl                  = no\n\
+gen_vel                 = yes\n\
+gen_temp                = {safe_temp}\n\
+gen_seed                = -1\n"
+            ))
+        }
+        "protein_ligand_npt" => {
+            let steps = if nsteps > 0 {
+                nsteps
+            } else {
+                (200.0 / safe_dt).round() as i64
+            };
+            let (tc_grps_str, tau_t_str, ref_t_str) =
+                format_thermostat("Protein_LIG Water_and_ions");
+            Ok(format!(
+                "; protein_ligand_npt.mdp (Biomolecular Complex NPT Equilibration)\n\
+define                  = -DPOSRES -DPOSRES_LIG\n\
+integrator              = md\n\
+dt                      = {safe_dt}\n\
+nsteps                  = {steps}\n\
+nstxout                 = 0\n\
+nstvout                 = 0\n\
+nstxout-compressed      = 5000\n\
+nstenergy               = 1000\n\
+nstlog                  = 1000\n\
+nstlist                 = 100\n\
+nstcomm                 = 100\n\
+cutoff-scheme           = Verlet\n\
+coulombtype             = PME\n\
+rcoulomb                = 1.2\n\
+rvdw                    = 1.2\n\
+DispCorr                = EnerPres\n\
+pbc                     = xyz\n\
+constraints             = h-bonds\n\
+constraint_algorithm    = lincs\n\
+lincs_iter              = 1\n\
+lincs_order             = 4\n\
+tcoupl                  = V-rescale\n\
+tc-grps                 = {tc_grps_str}\n\
+tau_t                   = {tau_t_str}\n\
+ref_t                   = {ref_t_str}\n\
+pcoupl                  = C-rescale\n\
+pcoupltype              = isotropic\n\
+tau_p                   = 2.0\n\
+ref_p                   = {safe_press}\n\
+compressibility         = 4.5e-5\n\
+refcoord_scaling        = com\n\
+continuation            = yes\n\
+gen_vel                 = no\n"
+            ))
+        }
+        "protein_ligand_md" => {
+            let steps = if nsteps > 0 {
+                nsteps
+            } else {
+                (10_000.0 / safe_dt).round() as i64
+            };
+            let (tc_grps_str, tau_t_str, ref_t_str) =
+                format_thermostat("Protein_LIG Water_and_ions");
+            Ok(format!(
+                "; protein_ligand_md.mdp (Biomolecular Complex Production MD)\n\
+integrator              = md\n\
+dt                      = {safe_dt}\n\
+nsteps                  = {steps}\n\
+nstxout                 = 0\n\
+nstvout                 = 0\n\
+nstxout-compressed      = 5000\n\
+nstenergy               = 1000\n\
+nstlog                  = 1000\n\
+nstlist                 = 100\n\
+nstcomm                 = 100\n\
+cutoff-scheme           = Verlet\n\
+coulombtype             = PME\n\
+rcoulomb                = 1.2\n\
+rvdw                    = 1.2\n\
+DispCorr                = EnerPres\n\
+pbc                     = xyz\n\
+constraints             = h-bonds\n\
+constraint_algorithm    = lincs\n\
+lincs_iter              = 1\n\
+lincs_order             = 4\n\
+tcoupl                  = V-rescale\n\
+tc-grps                 = {tc_grps_str}\n\
+tau_t                   = {tau_t_str}\n\
+ref_t                   = {ref_t_str}\n\
+pcoupl                  = Parrinello-Rahman\n\
+pcoupltype              = isotropic\n\
+tau_p                   = 2.0\n\
+ref_p                   = {safe_press}\n\
+compressibility         = 4.5e-5\n\
+continuation            = yes\n\
+gen_vel                 = no\n"
+            ))
+        }
+        "membrane_npt" => {
+            let steps = if nsteps > 0 {
+                nsteps
+            } else {
+                (10_000.0 / safe_dt).round() as i64
+            };
+            let (tc_grps_str, tau_t_str, ref_t_str) =
+                format_thermostat("Protein_MEMB Water_and_ions");
+            Ok(format!(
+                "; membrane_npt.mdp (Membrane-Protein Semi-Isotropic NPT)\n\
+integrator              = md\n\
+dt                      = {safe_dt}\n\
+nsteps                  = {steps}\n\
+nstxout                 = 0\n\
+nstvout                 = 0\n\
+nstxout-compressed      = 5000\n\
+nstenergy               = 1000\n\
+nstlog                  = 1000\n\
+nstlist                 = 100\n\
+nstcomm                 = 100\n\
+cutoff-scheme           = Verlet\n\
+coulombtype             = PME\n\
+rcoulomb                = 1.2\n\
+rvdw                    = 1.2\n\
+DispCorr                = EnerPres\n\
+pbc                     = xyz\n\
+constraints             = h-bonds\n\
+constraint_algorithm    = lincs\n\
+lincs_iter              = 1\n\
+lincs_order             = 4\n\
+tcoupl                  = V-rescale\n\
+tc-grps                 = {tc_grps_str}\n\
+tau_t                   = {tau_t_str}\n\
+ref_t                   = {ref_t_str}\n\
+pcoupl                  = Parrinello-Rahman\n\
+pcoupltype              = semiisotropic\n\
+tau_p                   = 5.0\n\
+ref_p                   = {safe_press} {safe_press}\n\
+compressibility         = 4.5e-5 4.5e-5\n\
+continuation            = yes\n\
+gen_vel                 = no\n"
+            ))
+        }
+        other => Err(CoreError::Validation(format!(
+            "未知生物大分子 MDP 预设: '{other}'（支持: protein_ligand_em, protein_ligand_nvt, protein_ligand_npt, protein_ligand_md, membrane_npt）"
+        ))),
+    }
+}
+
 pub fn build_simple_mdp(mdp_type: &str, dt: f64, nsteps: i64, temp: f64, press: f64) -> String {
     build_simple_mdp_with_opts(mdp_type, dt, nsteps, temp, press, 0.1, None)
 }

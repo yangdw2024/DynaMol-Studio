@@ -120,4 +120,30 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign C1**: Mainstream GROMACS community usability (Slurm/PBS scheduler contract tests, biomolecular protein-ligand presets, JOSS `paper/paper.md` alignment).
   - **Campaign B2**: `ai_bridge.rs` security & regression test expansion.
 
+---
+
+## Run #5 — Campaign C1: Slurm/PBS Scheduler Suite, Biomolecular Protein-Ligand Presets & JOSS Alignment
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `f6dfe13` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (local `doubao` monthly quota exhausted; `codex` model config invalid)
+- **Diagnosis**:
+  - `crates/gmx-core/src/targets.rs` supported `build_slurm_sbatch_script` with 0 unit tests and lacked a PBS Pro / Torque (`#PBS`) batch script generator despite advertising `pbs` in `SshProfile.scheduler` and status/cancel commands.
+  - `crates/gmx-core/src/mdp.rs` only exposed generic `System`-group templates (`build_simple_mdp`), lacking ready-to-run biomolecular protein-ligand (`-DPOSRES -DPOSRES_LIG`, `C-rescale` NPT, `Parrinello-Rahman` production) and semi-isotropic membrane-protein `.mdp` presets.
+  - `paper/paper.md` needed alignment with the newly modularized frontend (`src/layout/*`, `src/tabs/mdPipeline/*`, `src/panels/viewport3d/*`), hardened HTTP/1.1 daemon framing, and biomolecular/PBS capabilities, plus automated JOSS citation integrity checks.
+- **Implementation Summary**:
+  - Added `PbsJobConfig` and `build_pbs_script` to `crates/gmx-core/src/targets.rs` (`0 .unwrap()`): emits `#PBS -N/-q/-l select=...:ncpus=...:mpiprocs=...[:ngpus=...]/-l walltime=.../-j oe`, neutralizes directive `\r\n\0` injection, clamps zero resource counts to `1`, and POSIX-single-quotes env scripts, workdirs, and commands.
+  - Added `BiomolPresetSummary`, `list_biomolecular_mdp_presets`, and `build_biomolecular_mdp_preset` to `crates/gmx-core/src/mdp.rs` (`0 .unwrap()`): 5 community-standard presets (`protein_ligand_em`, `protein_ligand_nvt`, `protein_ligand_npt`, `protein_ligand_md`, `membrane_npt`), all verified clean (`0 findings`) under `autotuner::lint_and_tune_mdp`, with fail-closed validation and NaN/non-positive parameter sanitization.
+  - Added dedicated Rust integration matrix `crates/gmx-core/tests/scheduler_and_biomol_matrix.rs` (**8 integration tests**) covering Slurm & PBS script generation, directive injection guards, Slurm/PBS/SGE status & cancel command contracts, array job IDs, biomolecular preset contracts, and MDP Doctor cleanliness.
+  - Aligned `paper/paper.md` with current modular architecture, daemon HTTP/1.1 hardening, Slurm/PBS batch generation, and biomolecular presets; strengthened `test_dynamol_studio_brand_and_joss_alignment` in `tests/test_frontend_themes_and_palettes.py` to verify zero dangling `[@Key]` citations against `paper/paper.bib`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **117/117 passed** (`gmx-core` 58 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 8 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **107/107 passed** (4 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,291 modules, 5.38s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **16/16 passed**
+- **Next Milestone Queue**:
+  - **Campaign B2**: `ai_bridge.rs` security & regression test expansion (DNS-pinning edge cases, redaction fuzzing, HITL diff patch boundary tests).
+  - **Campaign C2**: Expose `list_biomolecular_mdp_presets` / `build_biomolecular_mdp_preset` & `build_pbs_script` in UI/RPC with matching Vitest + frontend contract tests.
+
 
