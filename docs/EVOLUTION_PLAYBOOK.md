@@ -287,6 +287,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D3**: Modularize `src/panels/DualEngineEcosystemPanel.tsx` (871 lines — now the single largest remaining frontend component) with Vitest & architecture guard.
   - **Campaign D4**: Harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage (malformed Grace directives, mixed precision, huge-file streaming bounds).
 
+---
+
+## Run #11 — Campaign D3: `DualEngineEcosystemPanel.tsx` Modularization, Pure Payload Builders & Architecture Guard
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `940fe4d` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `src/panels/DualEngineEcosystemPanel.tsx` (**872 lines**, 29 `useState` hooks) was the single largest remaining frontend component, combining dual-engine GROMACS/DynaMol MD adapter forms, RunBundle/Cloud-Ops-Muse export, Equilibration Gatekeeper verdict UI, OPV post-processing & MolForge→DynaMol pipeline controls, 3 workflow templates, and MolNova 600 DPI 3D handoff in one file.
+- **Implementation Summary**:
+  - Slimmed `src/panels/DualEngineEcosystemPanel.tsx` from **872 lines** to **367 lines** (`-57.9%` LOC) by consolidating 22 form state fields into a typed `DualEngineFormState` (`DEFAULT_DUAL_ENGINE_FORM` + `patchForm`) while preserving all 5 contract identifiers checked by `tests/test_frontend_themes_and_palettes.py` (`dynamol.run_bundle.v1`, `molnova.scene.v1`, `opv.qc_couplings.v1`, `buildMolforgePipeline`, `Equilibration Gatekeeper`).
+  - Extracted 4 focused production modules under `src/panels/dualEngine/` (all `<= 380` lines, zero legacy `bg-slate-*` / `uppercase` classes):
+    - `dualEngineHelpers.ts` (160 lines): `SectionKey`, `DualEngineFormState`, `DEFAULT_DUAL_ENGINE_FORM`, `parseEvapTemplates`, `joinWorkspaceLogPath`, `resolveOpvOutDir`, `buildDualEngineMdRequest`, `buildRunBundleRequest`, `buildMolnovaSceneRequest`, `resolveDefaultWorkspaceFiles`.
+    - `DualEngineAdapterSection.tsx` (233 lines): Engine switcher (`gromacs` / `dynamol`), inputs, OPV SA evaporation dual-engine comparison & `--evap-z` controls, RunBundle export, Dry-Run, Launch, and Cloud-Ops-Muse script export.
+    - `WorkflowGateSection.tsx` (206 lines): Physical Equilibration Gatekeeper form & verdict card, OPV morphology/transport post-processing + MolForge→DynaMol pipeline preview + CSV plot triggers, and 3 reproducible OPV workflow template cards.
+    - `MolnovaHandoffSection.tsx` (122 lines): MolNova 600 DPI 3D scene handoff form, 3 launch modes (`json_only`, `interactive`, `headless_png`), and formatted `molnova.scene.v1` JSON preview.
+  - Added 7 Vitest unit tests in `src/panels/dualEngine/__tests__/dualEngineHelpers.test.ts` (170 lines) covering evaporation template parsing, Windows/POSIX workspace log path joining, DynaMol CUDA+evaporation vs GROMACS CPU payload assembly, RunBundle & MolNova blank-field normalization, OPV output dir mapping, and default workspace file resolution (preferring `jsonl_files` over `log_files`).
+  - Added `test_dual_engine_ecosystem_panel_modularized` in `tests/test_architecture_modularity.py` enforcing `DualEngineEcosystemPanel.tsx <= 380` lines and every production submodule under `src/panels/dualEngine/` `<= 380` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **134/134 passed** (9 test files, +7 new tests)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,308 modules, 5.25s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **20/20 passed** (`test_dual_engine_ecosystem_panel_modularized` & `test_v030_live_monitor_ssh_and_14_mcp_tools` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **129/129 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign D4**: Harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage (malformed Grace directives, mixed precision, huge-file streaming bounds).
+  - **Campaign D5**: Audit next largest remaining frontend panels (`LiveMonitorPanel.tsx`, `StructureTab.tsx`, `TrajectoryTab.tsx`) and apply modularization + Vitest guards where beneficial.
+
 
 
 

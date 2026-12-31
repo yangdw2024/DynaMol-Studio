@@ -243,6 +243,36 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"McpStudio production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_dual_engine_ecosystem_panel_modularized(self):
+        panel_path = REPO_ROOT / "src" / "panels" / "DualEngineEcosystemPanel.tsx"
+        panel_lines = len(panel_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            panel_lines,
+            380,
+            f"src/panels/DualEngineEcosystemPanel.tsx must stay a slim orchestrator (got {panel_lines} lines)",
+        )
+
+        de_dir = REPO_ROOT / "src" / "panels" / "dualEngine"
+        required = [
+            de_dir / "dualEngineHelpers.ts",
+            de_dir / "DualEngineAdapterSection.tsx",
+            de_dir / "WorkflowGateSection.tsx",
+            de_dir / "MolnovaHandoffSection.tsx",
+            de_dir / "__tests__" / "dualEngineHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized dualEngine module: {module.name}")
+
+        for module in de_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"DualEngine production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
