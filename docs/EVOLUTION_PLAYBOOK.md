@@ -201,6 +201,35 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D1**: Publication plotting & scientific analysis hardening (`xvg.rs`, `edr.rs`, `PlotTab.tsx` modularization & Vitest/Rust regression coverage).
   - **Campaign C3**: Wire PBS/Slurm batch script generator preview directly into `ServerChannelModal.tsx` / SSH profile workflow with live browser/desktop rendering QA.
 
+---
+
+## Run #8 — Campaign C3: `ServerChannelModal.tsx` Modularization & Live Slurm/PBS Batch Script Preview
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `e91ba40` (v0.5.0)
+- **Execution Mode**: Dispatched `codex` (`gpt-5.6-luna`), which hit its ChatGPT usage window limit mid-edit (resets 11:53 AM); orchestrator took over cleanly and completed full modularization, tests, and verification.
+- **Diagnosis**:
+  - `src/components/ServerChannelModal.tsx` was the **#1 largest remaining frontend monolith** (**946 lines**), combining Local/WSL2 configuration, multi-node SSH profile CRUD, remote directory/artifact pulling, scheduler status/cancel, and zero-download SSH daemon tunnel commands, while still lacking a live UI entry point for `buildSlurmScript` / `buildPbsScript`.
+- **Implementation Summary**:
+  - Slimmed `src/components/ServerChannelModal.tsx` from **946 lines** to **420 lines** (`-55.6%` LOC) by consolidating form state into `ServerChannelFormState` while preserving all 5 required contract identifiers (`probeRemoteCluster`, `pullRemoteArtifact`, `schedulerCancel`, `StrictHostKeyChecking=yes`, `buildSshDaemonTunnel`).
+  - Extracted 4 focused production modules under `src/components/serverChannel/` (all `<= 380` lines):
+    - `serverChannelHelpers.ts` (178 lines): `isAllowedPullArtifact`, `upsertSshProfile`, `removeSshProfile`, `buildExecutionTargetFromForm`, `buildDefaultSlurmJobConfig`, `buildDefaultPbsJobConfig`.
+    - `LocalWslSection.tsx` (136 lines): Environment probe banner, Local/WSL2/SSH mode selector, error banner, and WSL2 config panel.
+    - `SshProfileSection.tsx` (205 lines): Multi-node SSH profile CRUD bar, connection form, and SSH/cluster/file probe controls.
+    - `SshClusterToolsSection.tsx` (312 lines): Remote artifact puller, scheduler status/cancel controls, **live Slurm (`#SBATCH`) / PBS (`#PBS`) batch script generator & copyable preview**, and zero-download SSH daemon tunnel generator.
+  - Added 4 Vitest unit tests in `src/components/serverChannel/__tests__/serverChannelHelpers.test.ts` (140 lines) covering artifact extension & traversal filtering, Local/WSL2/SSH target validation, profile upsert/remove, and clamped Slurm/PBS job config builders.
+  - Added `test_server_channel_modal_modularized` architecture guard in `tests/test_architecture_modularity.py` enforcing `ServerChannelModal.tsx <= 420` lines and every production submodule under `src/components/serverChannel/` `<= 380` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **129/129 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **114/114 passed** (6 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,295 modules, 5.08s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **17/17 passed** (`test_server_channel_modal_modularized` & `test_v030_live_monitor_ssh_and_14_mcp_tools` verified)
+- **Next Milestone Queue**:
+  - **Campaign D1**: Modularize `src/panels/XvgAnalyzerPanel.tsx` (769 lines) & harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage.
+  - **Campaign D2**: Modularize `src/tabs/McpStudioTab.tsx` (871 lines) or `src/panels/DualEngineEcosystemPanel.tsx` (871 lines) with Vitest & architecture guards.
+
+
 
 
 

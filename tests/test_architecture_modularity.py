@@ -146,6 +146,36 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"Layout production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_server_channel_modal_modularized(self):
+        modal_path = REPO_ROOT / "src" / "components" / "ServerChannelModal.tsx"
+        modal_lines = len(modal_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            modal_lines,
+            420,
+            f"src/components/ServerChannelModal.tsx must stay a slim orchestrator (got {modal_lines} lines)",
+        )
+
+        sc_dir = REPO_ROOT / "src" / "components" / "serverChannel"
+        required = [
+            sc_dir / "serverChannelHelpers.ts",
+            sc_dir / "LocalWslSection.tsx",
+            sc_dir / "SshProfileSection.tsx",
+            sc_dir / "SshClusterToolsSection.tsx",
+            sc_dir / "__tests__" / "serverChannelHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized serverChannel module: {module.name}")
+
+        for module in sc_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"ServerChannel production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
