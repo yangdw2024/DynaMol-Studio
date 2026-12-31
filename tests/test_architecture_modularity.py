@@ -64,6 +64,26 @@ class ArchitectureModularityTests(unittest.TestCase):
         missing = sorted(fe_cmds - rpc_cmds)
         self.assertEqual(missing, [], f"Frontend bridge calls unknown RPC commands: {missing}")
 
+    def test_md_pipeline_tab_modularized(self):
+        tab = REPO_ROOT / "src" / "tabs" / "MdPipelineTab.tsx"
+        text = tab.read_text(encoding="utf-8")
+        line_count = len(text.splitlines())
+        self.assertLessEqual(
+            line_count,
+            400,
+            f"MdPipelineTab.tsx must be a slim orchestrator (got {line_count} lines)",
+        )
+        self.assertLessEqual(
+            text.count("useState("),
+            10,
+            f"MdPipelineTab.tsx must use <= 10 useState calls (got {text.count('useState(')})",
+        )
+        for module in ("state.ts", "commandBuilders.ts"):
+            self.assertTrue(
+                (REPO_ROOT / "src" / "tabs" / "mdPipeline" / module).is_file(),
+                f"Missing modularized MdPipeline module: {module}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
