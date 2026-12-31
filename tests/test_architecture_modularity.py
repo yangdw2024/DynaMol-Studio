@@ -211,6 +211,38 @@ class ArchitectureModularityTests(unittest.TestCase):
             self.assertNotIn("Math.min(...", text)
             self.assertNotIn("Math.max(...", text)
 
+    def test_mcp_studio_tab_modularized(self):
+        tab_path = REPO_ROOT / "src" / "tabs" / "McpStudioTab.tsx"
+        tab_lines = len(tab_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            tab_lines,
+            380,
+            f"src/tabs/McpStudioTab.tsx must stay a slim orchestrator (got {tab_lines} lines)",
+        )
+
+        mcp_dir = REPO_ROOT / "src" / "tabs" / "mcpStudio"
+        required = [
+            mcp_dir / "mcpStudioHelpers.ts",
+            mcp_dir / "McpStudioHeader.tsx",
+            mcp_dir / "PendingApprovalsSection.tsx",
+            mcp_dir / "PromptHandoffSection.tsx",
+            mcp_dir / "CliBridgeSection.tsx",
+            mcp_dir / "McpToolsSection.tsx",
+            mcp_dir / "__tests__" / "mcpStudioHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized mcpStudio module: {module.name}")
+
+        for module in mcp_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"McpStudio production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

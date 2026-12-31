@@ -257,6 +257,36 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D2**: Modularize `src/tabs/McpStudioTab.tsx` (871 lines) or `src/panels/DualEngineEcosystemPanel.tsx` (871 lines) with Vitest & architecture guards (re-engaging `codex` `gpt-5.6-luna` once the 11:53 AM window resets).
   - **Campaign D3**: Harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage (malformed Grace directives, mixed precision, huge-file streaming bounds).
 
+---
+
+## Run #10 — Campaign D2: `McpStudioTab.tsx` Modularization, Pure Telemetry/Report Helpers & Architecture Guard
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `b22a6a0` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `src/tabs/McpStudioTab.tsx` (**872 lines**) was tied as the largest remaining frontend monolith, coupling mode switching, quick diagnostic triggers, HITL unified diff & command approval cards, Zero-Key Prompt Handoff, Local AI CLI bridge + SSRF-guarded HTTPS endpoint config, and the 22-tool External MCP Studio view in a single component.
+- **Implementation Summary**:
+  - Slimmed `src/tabs/McpStudioTab.tsx` from **872 lines** to **368 lines** (`-57.8%` LOC) while preserving every contract identifier checked by `tests/test_frontend_themes_and_palettes.py` (`list_gromacs_jobs`, `generate_scientific_report`, `prompt_handoff`, `cli_bridge`, `mcp_tools`, `buildMdpDiffProposal`, `外部 MCP (22 工具)`, all 22 MCP tool cards, and zero `dangerouslySetInnerHTML`).
+  - Extracted 6 focused production modules under `src/tabs/mcpStudio/` (all `<= 380` lines, zero legacy `bg-slate-*` / `uppercase` classes):
+    - `mcpStudioHelpers.ts` (99 lines): `MCP_TOOLS_CATALOG`, `joinWorkspaceFile`, `pickDefaultLogFile`, `pickDefaultMdpFile`, `formatTelemetrySummary`, `buildDiagnosticReportMarkdown`, `classifyDiffLineTone`.
+    - `McpStudioHeader.tsx` (132 lines): Mode switcher bar (`prompt_handoff` / `cli_bridge` / `mcp_tools`) and quick diagnostic trigger toolbar.
+    - `PendingApprovalsSection.tsx` (140 lines): HITL MDP unified diff approval panel and AI-suggested command preview panel.
+    - `PromptHandoffSection.tsx` (118 lines): Zero-Key Prompt Handoff inputs, sanitized Markdown prompt viewer/copy, and external AI reply capture.
+    - `CliBridgeSection.tsx` (227 lines): Local AI CLI PATH detector, provider selector, setup guide, SSRF-guarded OpenAI-compatible HTTPS endpoint config, and plain-text response viewer.
+    - `McpToolsSection.tsx` (93 lines): 22-tool External MCP grid and copyable `mcpServers` JSON snippet.
+  - Added 6 Vitest unit tests in `src/tabs/mcpStudio/__tests__/mcpStudioHelpers.test.ts` (135 lines) covering 22-tool catalog uniqueness/parity, Windows/POSIX path joining, default log/MDP fallback selection, MD telemetry summary formatting (with/without alerts & null fields), Markdown diagnostic report generation, and unified diff tone classification (`+++`/`---` vs `+`/`-`/`@@`).
+  - Added `test_mcp_studio_tab_modularized` in `tests/test_architecture_modularity.py` enforcing `McpStudioTab.tsx <= 380` lines and every production submodule under `src/tabs/mcpStudio/` `<= 380` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **127/127 passed** (8 test files, +6 new tests)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,304 modules, 5.26s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **19/19 passed** (`test_mcp_studio_tab_modularized` & `test_v030_live_monitor_ssh_and_14_mcp_tools` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **129/129 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign D3**: Modularize `src/panels/DualEngineEcosystemPanel.tsx` (871 lines — now the single largest remaining frontend component) with Vitest & architecture guard.
+  - **Campaign D4**: Harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage (malformed Grace directives, mixed precision, huge-file streaming bounds).
+
 
 
 
