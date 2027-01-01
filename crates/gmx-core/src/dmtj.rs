@@ -113,12 +113,30 @@ pub fn scan_dmtj_index(path: &Path) -> Result<DmtjIndexSummary, CoreError> {
         let time_ps_f64 = f64::from_le_bytes([
             hdr76[16], hdr76[17], hdr76[18], hdr76[19], hdr76[20], hdr76[21], hdr76[22], hdr76[23],
         ]);
+        let mut cell_finite = true;
+        for i in 0..6 {
+            let off = 24 + i * 8;
+            let c = f64::from_le_bytes([
+                hdr76[off],
+                hdr76[off + 1],
+                hdr76[off + 2],
+                hdr76[off + 3],
+                hdr76[off + 4],
+                hdr76[off + 5],
+                hdr76[off + 6],
+                hdr76[off + 7],
+            ]);
+            if !c.is_finite() {
+                cell_finite = false;
+                break;
+            }
+        }
         let n = u32::from_le_bytes([hdr76[72], hdr76[73], hdr76[74], hdr76[75]]) as usize;
 
-        if !time_ps_f64.is_finite() || n > MAX_XTC_ATOMS {
+        if !time_ps_f64.is_finite() || !cell_finite || n > MAX_XTC_ATOMS {
             if frames.is_empty() {
                 return Err(CoreError::Validation(format!(
-                    "DMTJ 首帧参数异常 (time={time_ps_f64}, natoms={n})"
+                    "DMTJ 首帧参数异常 (time={time_ps_f64}, cell_finite={cell_finite}, natoms={n})"
                 )));
             }
             break;
@@ -348,6 +366,32 @@ pub fn write_dmtj_v2_trajectory(
     frames: &[DmtjWriteFrame<'_>],
 ) -> Result<(), CoreError> {
     validate_fs_path(path)?;
+    if frames.is_empty() {
+        return Err(CoreError::Validation(
+            "DMTJ v2 轨迹写入至少需要 1 帧数据".into(),
+        ));
+    }
+    for (idx, &(_, _, _time_ps, cell, positions_nm)) in frames.iter().enumerate() {
+        if !cell.iter().all(|c| c.is_finite()) {
+            return Err(CoreError::Validation(format!(
+                "DMTJ v2 第 {idx} 帧晶胞分量包含 NaN/Inf"
+            )));
+        }
+        if positions_nm.len() > MAX_XTC_ATOMS {
+            return Err(CoreError::Validation(format!(
+                "DMTJ v2 第 {idx} 帧原子数 ({}) 超出安全上限 ({MAX_XTC_ATOMS})",
+                positions_nm.len()
+            )));
+        }
+        if positions_nm
+            .iter()
+            .any(|p| !p[0].is_finite() || !p[1].is_finite() || !p[2].is_finite())
+        {
+            return Err(CoreError::Validation(format!(
+                "DMTJ v2 第 {idx} 帧原子坐标包含 NaN/Inf"
+            )));
+        }
+    }
     let mut w = BufWriter::new(File::create(path)?);
     w.write_all(DMTJ_MAGIC)?;
     w.write_all(&DMTJ_FORMAT_V2_QUANT16.to_le_bytes())?;

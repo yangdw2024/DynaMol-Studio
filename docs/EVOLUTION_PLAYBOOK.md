@@ -405,6 +405,40 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D7**: Harden `crates/gmx-core/src/xtc.rs` & `dmtj.rs` streaming/PBC/unwrapping edge-case regression matrix.
   - **Campaign D8**: Modularize `src/tabs/StructureTab.tsx` (573 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
 
+---
+
+## Run #15 — Campaign D7: `xtc.rs` & `dmtj.rs` Streaming, Triclinic PBC Unwrapping, Bounds & Cache Hardening + 10-Test Regression Matrix
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `46616bd` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - Full audit of `crates/gmx-core/src/xtc.rs` and `crates/gmx-core/src/dmtj.rs` uncovered 5 silent data-integrity and resource-accounting defects:
+    1. `xtc.rs::unwrap_pbc_spans_angstrom` checked `ax <= 2.0 || by <= 2.0 || cz <= 2.0`, which misses `NaN`/`Inf` in triclinic box vectors (`NaN <= 2.0` evaluates `false`) and did not skip non-finite atom coordinates, risking NaN poisoning of finite atoms during PBC unwrapping.
+    2. `xtc.rs::get_frame_binary` computed `z_min_a` / `z_max_a` **before** `unwrap_pbc_spans_angstrom`, leaving GMXF binary packet header Z-bounds stale whenever unwrapping shifted wrapped atoms across the Z periodic boundary.
+    3. `xtc.rs::scan_or_load_xtc_index` did not validate `time_ps.is_finite()`, allowing corrupted `NaN`/`Inf` timestamps in frame 0 to leak into `XtcTrajectorySummary` JSON serialization.
+    4. `xtc.rs::get_frame_binary` did not subtract previous entry bytes or deduplicate `cache_order` on concurrent cache-miss overwrite of an identical `FrameCacheKey`, leaking `cache_bytes`.
+    5. `dmtj.rs::scan_dmtj_index` did not validate finiteness of the 6 `f64` cell components during header scanning, and `write_dmtj_v2_trajectory` did not pre-validate empty frames, non-finite cell parameters, `MAX_XTC_ATOMS`, or non-finite coordinates before `File::create(path)` (leaving corrupt partial files on disk on error).
+- **Implementation Summary**:
+  - Hardened `crates/gmx-core/src/xtc.rs` (zero `.unwrap()`, Rust 1.99 Clippy clean):
+    - Added `!time_ps.is_finite()` validation in `scan_or_load_xtc_index` (rejects frame 0 with `XTC 首帧参数校验失败`; cleanly stops before corrupted trailing frames).
+    - Hardened `unwrap_pbc_spans_angstrom` to bail out on any non-finite component in `box9_a` and skip non-finite target/reference coordinates.
+    - Recomputed `z_min_a` / `z_max_a` post-unwrap in `get_frame_binary` using `coords_a.as_chunks::<3>().0` with finite guard fallback to `0.0`.
+    - Deduplicated `cache_map` and `cache_order` before eviction/insertion in `get_frame_binary` so `cache_bytes` stays exact under concurrent cache misses.
+  - Hardened `crates/gmx-core/src/dmtj.rs`:
+    - Added `cell_finite` validation in `scan_dmtj_index` (rejects corrupted frame 0 cell parameters; cleanly recovers preceding valid frames on trailing corruption).
+    - Added atomic pre-validation in `write_dmtj_v2_trajectory` before `File::create(path)` for empty frame lists, non-finite cell components, `MAX_XTC_ATOMS` overflow, and non-finite atom coordinates (preserving `hardening_matrix.rs::dmtj_rejects_nan_timestamp_frame` fixture compatibility intact).
+  - Created `crates/gmx-core/tests/xtc_dmtj_hardening_matrix.rs` (**10 new integration tests**) covering: small uncompressed (4/9 atoms) vs 3DF-compressed (10 atoms) XTC streaming, triclinic PBC unwrapping & GMXF Z-bound synchronization, non-finite box-vector NaN-poisoning guard, truncated trailing frame recovery, bad magic / tiny file / NaN frame-0 timestamp rejection, registry OOB / close / `MAX_OPEN_SESSIONS` eviction, atomic DMTJ writer pre-validation, variable evaporation down to 0 atoms (`flags & 4` + finite Z), DMTJ NaN cell & truncated tail recovery, and DMTJ v1 NaN coord / v2 negative span decode rejection.
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `xtc_dmtj_hardening_matrix` 10 + `xvg_edr_hardening_matrix` 12 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6; **+10 new tests**)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **149/149 passed** (11 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,317 modules, 10.03s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **22/22 passed** (`test_gmx_core_production_zero_unwrap` verified)
+- **Next Milestone Queue**:
+  - **Release Checkpoint (Pending User Confirmation)**: Campaign D7 deep-dive is complete (local `main` ahead 16 commits); awaiting user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
+  - **Campaign D8**: Modularize `src/tabs/StructureTab.tsx` (573 lines — #1 largest remaining frontend component) with Vitest & architecture guard.
+
 
 
 

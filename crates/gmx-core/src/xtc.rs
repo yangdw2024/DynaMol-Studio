@@ -282,10 +282,10 @@ pub fn scan_or_load_xtc_index(xtc_path: &Path) -> Result<(usize, Vec<XtcFrameMet
         let natoms_rep =
             u32::from_be_bytes([hdr_buf[52], hdr_buf[53], hdr_buf[54], hdr_buf[55]]) as usize;
 
-        if natoms == 0 || natoms > MAX_XTC_ATOMS || natoms != natoms_rep {
+        if natoms == 0 || natoms > MAX_XTC_ATOMS || natoms != natoms_rep || !time_ps.is_finite() {
             if frames.is_empty() {
                 return Err(CoreError::Validation(format!(
-                    "XTC 首帧原子数校验失败 (natoms={natoms}, repeated={natoms_rep})"
+                    "XTC 首帧参数校验失败 (natoms={natoms}, repeated={natoms_rep}, time_ps={time_ps})"
                 )));
             }
             break;
@@ -421,7 +421,7 @@ fn unwrap_pbc_spans_angstrom(coords: &mut [f32], box9_a: &[f32; 9], spans: &[[u3
     let (ax, ay, az) = (box9_a[0], box9_a[1], box9_a[2]);
     let (bx, by, bz) = (box9_a[3], box9_a[4], box9_a[5]);
     let (cx, cy, cz) = (box9_a[6], box9_a[7], box9_a[8]);
-    if ax <= 2.0 || by <= 2.0 || cz <= 2.0 {
+    if !box9_a.iter().all(|v| v.is_finite()) || ax <= 2.0 || by <= 2.0 || cz <= 2.0 {
         return;
     }
     let min_image_delta =
@@ -454,6 +454,9 @@ fn unwrap_pbc_spans_angstrom(coords: &mut [f32], box9_a: &[f32; 9], spans: &[[u3
         for i in (s + 1)..e {
             let cur = i * 3;
             let (x, y, z) = (coords[cur], coords[cur + 1], coords[cur + 2]);
+            if !x.is_finite() || !y.is_finite() || !z.is_finite() {
+                continue;
+            }
             let win_start = i.saturating_sub(32).max(s);
             let mut best_pos = (x, y, z);
             let mut best_d2 = f32::INFINITY;
@@ -461,6 +464,9 @@ fn unwrap_pbc_spans_angstrom(coords: &mut [f32], box9_a: &[f32; 9], spans: &[[u3
             for r in std::iter::once(s).chain(win_start..i) {
                 let rp = r * 3;
                 let (rx, ry, rz) = (coords[rp], coords[rp + 1], coords[rp + 2]);
+                if !rx.is_finite() || !ry.is_finite() || !rz.is_finite() {
+                    continue;
+                }
                 let (dx, dy, dz, d2) = min_image_delta(x, y, z, rx, ry, rz);
                 if d2 < best_d2 {
                     best_d2 = d2;
@@ -836,13 +842,23 @@ impl XtcSessionRegistry {
                 }
             };
 
-        if !z_min_a.is_finite() {
-            z_min_a = 0.0;
-            z_max_a = 0.0;
-        }
-
         if unwrap_pbc && !session_snapshot.residue_spans.is_empty() {
             unwrap_pbc_spans_angstrom(&mut coords_a, &box9_a, &session_snapshot.residue_spans);
+            let mut zmin = f32::INFINITY;
+            let mut zmax = f32::NEG_INFINITY;
+            for &[_, _, za] in coords_a.as_chunks::<3>().0 {
+                if za.is_finite() {
+                    zmin = zmin.min(za);
+                    zmax = zmax.max(za);
+                }
+            }
+            z_min_a = zmin;
+            z_max_a = zmax;
+        }
+
+        if !z_min_a.is_finite() || !z_max_a.is_finite() {
+            z_min_a = 0.0;
+            z_max_a = 0.0;
         }
 
         let mut flags = 0u32;
@@ -866,6 +882,10 @@ impl XtcSessionRegistry {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             if guard.sessions.contains_key(session_id) {
+                if let Some(prev) = guard.cache_map.remove(&key) {
+                    guard.cache_bytes = guard.cache_bytes.saturating_sub(prev.len());
+                    guard.cache_order.retain(|k| k != &key);
+                }
                 while guard.cache_bytes + packet.len() > MAX_XTC_CACHE_BYTES {
                     let Some(oldest) = guard.cache_order.pop_front() else {
                         break;
