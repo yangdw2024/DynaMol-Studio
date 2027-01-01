@@ -495,6 +495,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Release Checkpoint (Pending User Confirmation)**: Local `main` is ahead 18 commits (Campaigns A1–D9 complete); awaiting explicit user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
   - **Campaign D10**: Modularize `src/panels/GmxOmniCommandPanel.tsx` (466 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
 
+---
+
+## Run #18 — Campaign D10: `GmxOmniCommandPanel.tsx` Modularization, Pure Command Catalog/Runner Helpers & Architecture Guard
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `2d3b29e` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts; local `codex` in quota cooldown until 5:06 AM)
+- **Diagnosis**:
+  - `src/panels/GmxOmniCommandPanel.tsx` (**467 lines**) was the single largest remaining frontend component, combining the 69-entry `OFFICIAL_GROMACS_COMMANDS` catalog, category/text filtering, multi-line command batch parsing with `-maxwarn` audit extraction, MRU history deduplication, left catalog sidebar UI, and right interactive runner/history UI in one file.
+- **Implementation Summary**:
+  - Slimmed `src/panels/GmxOmniCommandPanel.tsx` from **467 lines** to **175 lines** (`-62.5%` LOC) while re-exporting `OFFICIAL_GROMACS_COMMANDS` and `GmxCommandInfo` for full API compatibility and maintaining zero legacy `bg-slate-*` / `uppercase` classes.
+  - Extracted 4 focused production modules under `src/panels/omniCommand/` (all `<= 140` lines):
+    - `gmxCommandCatalog.ts` (91 lines): `GmxCommandInfo` type and `OFFICIAL_GROMACS_COMMANDS` (69 commands across 7 categories).
+    - `omniCommandHelpers.ts` (85 lines): `MAX_COMMAND_HISTORY`, `extractCommandCategories`, `filterGmxCommands`, `formatSampleCommandLine`, `buildHelpCommandSpec`, `parseCustomCommandBatch` (comment/blank stripping + highest `-maxwarn` extraction), and `appendCommandHistory`.
+    - `OmniCatalogSidebar.tsx` (70 lines): Left catalog `<aside>` with filtered count, active highlighting, and category badges.
+    - `OmniCommandRunner.tsx` (137 lines): Right command brief card (`gmx help`), interactive free-form command editor (restore sample, copy, run), and clickable execution history list.
+  - Added 6 Vitest unit tests in `src/panels/omniCommand/__tests__/omniCommandHelpers.test.ts` (94 lines) covering catalog uniqueness & 7-category coverage, category + case-insensitive filtering, sample/help command builders, multi-line comment/pipe batch parsing, `-maxwarn` max-value & invalid-value handling, and MRU history deduplication/capping.
+  - Added `test_gmx_omni_command_panel_modularized` in `tests/test_architecture_modularity.py` enforcing `GmxOmniCommandPanel.tsx <= 180` lines and every production submodule under `src/panels/omniCommand/` `<= 180` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **169/169 passed** (14 test files, **+6 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,329 modules, 10.03s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **25/25 passed** (`test_gmx_omni_command_panel_modularized` & `test_gmx_core_production_zero_unwrap` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Release Checkpoint (Pending User Confirmation)**: Local `main` is ahead 19 commits (Campaigns A1–D10 complete); awaiting explicit user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
+  - **Campaign D11**: Modularize `src/panels/TerminalJobsPanel.tsx` (448 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
+
 
 
 

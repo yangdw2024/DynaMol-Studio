@@ -394,6 +394,36 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"MmpbsaTab production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_gmx_omni_command_panel_modularized(self):
+        panel_path = REPO_ROOT / "src" / "panels" / "GmxOmniCommandPanel.tsx"
+        panel_lines = len(panel_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            panel_lines,
+            180,
+            f"src/panels/GmxOmniCommandPanel.tsx must stay a slim orchestrator (got {panel_lines} lines)",
+        )
+
+        omni_dir = REPO_ROOT / "src" / "panels" / "omniCommand"
+        required = [
+            omni_dir / "gmxCommandCatalog.ts",
+            omni_dir / "omniCommandHelpers.ts",
+            omni_dir / "OmniCatalogSidebar.tsx",
+            omni_dir / "OmniCommandRunner.tsx",
+            omni_dir / "__tests__" / "omniCommandHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized omniCommand module: {module.name}")
+
+        for module in omni_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                180,
+                f"GmxOmniCommandPanel production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
