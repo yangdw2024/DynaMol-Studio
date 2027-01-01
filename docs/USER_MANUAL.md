@@ -1,4 +1,4 @@
-# DynaMol-Studio 使用说明书（v0.5.0）
+# DynaMol-Studio 使用说明书（v0.6.0）
 
 > 面向分子动力学（MD）科研用户的桌面与 Web 预览工作台完整操作手册。  
 > 设计与工程规范对齐 [WaveCraft 生态规范](https://github.com/yangdw2024/WaveCraft)。  

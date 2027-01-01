@@ -1,6 +1,6 @@
 [package]
 name = "gromacs-studio"
-version = "0.5.0"
+version = "0.6.0"
 description = "Next-generation DynaMol-Studio dual-engine molecular dynamics desktop workbench"
 authors = ["yangdw2024"]
 edition = "2021"

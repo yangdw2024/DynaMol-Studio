@@ -3,6 +3,18 @@
 All notable changes to **DynaMol-Studio** (formerly `GROMACS-Studio`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2027-01-01
+
+### Added
+- **Biomolecular Protein-Ligand / Membrane Presets & PBS Pro Scheduler Support (`crates/gmx-core/src/mdp.rs`, `crates/gmx-core/src/targets.rs`, `crates/gmx-core/tests/scheduler_and_biomol_matrix.rs`)**: Added 5 ready-to-run biomolecular MDP presets (Protein-Ligand NVT/NPT, CHARMM36m Lipid Membrane, Coarse-Grained Martini, and Standard Protein EM) wired end-to-end across Rust RPC, TypeScript bridge, and UI; added fail-closed PBS Pro (`#PBS`) batch script builder and unified Slurm/PBS/SGE scheduler contract matrix (+11 Rust / +3 Vitest tests).
+- **Extensive Modular Frontend Architecture & Vitest Suite (`src/tabs/*`, `src/panels/*`, `src/components/*`, `tests/test_architecture_modularity.py`)**: Decomposed all 12 largest frontend monoliths into focused pure helpers, domain sub-components, and architecture size guards (`MdPipelineTab.tsx` 1532→209, `MoleculeViewport3D.tsx` 1212→407, `App.tsx` 1285→405, `ServerChannelModal.tsx` 946→420, `McpStudioTab.tsx` 872→368, `DualEngineEcosystemPanel.tsx` 872→367, `XvgAnalyzerPanel.tsx` 770→367, `LiveMonitorPanel.tsx` 617→271, `HardwareTunerPanel.tsx` 609→244, `StructureTab.tsx` 574→226, `MmpbsaTab.tsx` 517→219, `GmxOmniCommandPanel.tsx` 467→175), expanding Vitest from 18 to **169 tests** across 14 files and Python architecture/contract guards to **25 tests**.
+- **Bilingual Product Landing Page (`site/index.html`)**: Rebuilt the GitHub Pages product site with live EN/ZH i18n toggle, `#compare` matrix, 3×2 screenshot lightbox gallery, and 60 FPS trajectory benchmark showcase.
+
+### Fixed & Hardened
+- **Headless Daemon HTTP/1.1 Framing & Smuggling Protection (`crates/gmx-mcp/src/bin/gmx-studio-daemon.rs`)**: Hardened HTTP/1.1 header/body parsing against request smuggling, invalid `Content-Length`/`Transfer-Encoding`, DNS rebinding, and path traversal (+10 tests).
+- **AI Bridge SSRF, UTF-8 & Secret Redaction Hardening (`crates/gmx-core/src/ai_bridge.rs`, `crates/gmx-core/tests/ai_bridge_security_matrix.rs`)**: Hardened IPv4/IPv6/NAT64 SSRF checks, multibyte UTF-8 truncation, stdin-only API key isolation, and expanded token-family redaction (+9 tests).
+- **XTC / DMTJ / XVG / EDR Scientific Data Integrity (`crates/gmx-core/src/{xtc,dmtj,xvg,edr}.rs`, `crates/gmx-core/tests/{xtc_dmtj_hardening_matrix,xvg_edr_hardening_matrix}.rs`)**: Fixed triclinic PBC unwrapping NaN-poisoning & post-unwrap GMXF Z-bound synchronization, XTC frame-0 non-finite timestamp validation, cache-byte accounting on concurrent overwrite, atomic DMTJ v2 writer pre-validation, XVG/CSV NaN column alignment, and EDR legacy v1 / auxiliary histogram frame handling (+22 Rust integration tests, total **151 Rust tests**, `0 .unwrap()` in `gmx-core/src`, `0` clippy warnings).
+
 ## [0.5.0] - 2026-12-28
 
 ### Added

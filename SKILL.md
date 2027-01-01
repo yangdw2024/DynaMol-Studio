@@ -22,10 +22,10 @@ Add to your MCP client configuration (`.mcp.json`, `claude_desktop_config.json`,
 
 ### Option B · Standalone Native Binary (No Node.js Required)
 Download the latest archive from `https://github.com/yangdw2024/DynaMol-Studio/releases/latest` and verify against `SHA256SUMS.txt`:
-- **Windows (x64)**: `dynamol-studio-mcp-v0.5.0-x86_64-pc-windows-msvc.zip` (~5.04 MB)
-- **macOS (Apple Silicon)**: `dynamol-studio-mcp-v0.5.0-aarch64-apple-darwin.tar.gz` (~5.21 MB)
-- **macOS (Intel)**: `dynamol-studio-mcp-v0.5.0-x86_64-apple-darwin.tar.gz` (~5.39 MB)
-- **Linux (x64)**: `dynamol-studio-mcp-v0.5.0-x86_64-unknown-linux-gnu.tar.gz` (~5.81 MB)
+- **Windows (x64)**: `dynamol-studio-mcp-v0.6.0-x86_64-pc-windows-msvc.zip` (~5.04 MB)
+- **macOS (Apple Silicon)**: `dynamol-studio-mcp-v0.6.0-aarch64-apple-darwin.tar.gz` (~5.21 MB)
+- **macOS (Intel)**: `dynamol-studio-mcp-v0.6.0-x86_64-apple-darwin.tar.gz` (~5.39 MB)
+- **Linux (x64)**: `dynamol-studio-mcp-v0.6.0-x86_64-unknown-linux-gnu.tar.gz` (~5.81 MB)
 
 Each archive contains:
 - `gmx-mcp` (22-tool stdio MCP server)
