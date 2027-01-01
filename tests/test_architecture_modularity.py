@@ -273,6 +273,36 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"DualEngine production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_live_monitor_panel_modularized(self):
+        panel_path = REPO_ROOT / "src" / "panels" / "LiveMonitorPanel.tsx"
+        panel_lines = len(panel_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            panel_lines,
+            280,
+            f"src/panels/LiveMonitorPanel.tsx must stay a slim orchestrator (got {panel_lines} lines)",
+        )
+
+        lm_dir = REPO_ROOT / "src" / "panels" / "liveMonitor"
+        required = [
+            lm_dir / "liveMonitorHelpers.ts",
+            lm_dir / "LiveMonitorToolbar.tsx",
+            lm_dir / "LiveMonitorAlertsAndKpis.tsx",
+            lm_dir / "ResumeCommandCard.tsx",
+            lm_dir / "__tests__" / "liveMonitorHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized liveMonitor module: {module.name}")
+
+        for module in lm_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                380,
+                f"LiveMonitor production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

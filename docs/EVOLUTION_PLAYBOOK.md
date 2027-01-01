@@ -348,6 +348,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D5**: Audit next largest remaining frontend panels (`LiveMonitorPanel.tsx`, `StructureTab.tsx`, `TrajectoryTab.tsx`) and apply modularization + Vitest + architecture guards where beneficial.
   - **Campaign D6**: Harden `crates/gmx-core/src/xtc.rs` & `dmtj.rs` streaming/PBC/unwrapping edge-case regression matrix.
 
+---
+
+## Run #13 — Campaign D5: `LiveMonitorPanel.tsx` Modularization, Pure Telemetry/Chart Helpers & Architecture Guard
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `40c54ec` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `src/panels/LiveMonitorPanel.tsx` (**617 lines**) was the single largest remaining frontend component, combining incremental local/SSH telemetry polling, sliding-window merging, health-status & alert classification, KPI dashboard rendering, ECharts real-time trend option building, and checkpoint resume command preview in one file.
+- **Implementation Summary**:
+  - Slimmed `src/panels/LiveMonitorPanel.tsx` from **617 lines** to **271 lines** (`-56.1%` LOC) while preserving all 4 contract identifiers checked by `tests/test_frontend_themes_and_palettes.py` (`readMdTelemetry`, `tailRemoteLog`, `buildResumeMdrun`, `CRITICAL`) and keeping zero legacy `bg-slate-*` / `uppercase` classes.
+  - Extracted 4 focused production modules under `src/panels/liveMonitor/` (all `<= 380` lines):
+    - `liveMonitorHelpers.ts` (163 lines): `MetricKey`, `METRIC_META`, `MAX_WINDOW_POINTS`, `fmtVal`, `getAvailableTelemetryFiles`, `pickDefaultTelemetryLog`, `buildRemoteLogPath`, `buildLocalLogPath`, `deriveResumeDeffnm`, `mergeTelemetryWindow`, `summarizeMonitorHealth`, `extractMetricSeriesData`, `buildLiveTrendChartOption`.
+    - `LiveMonitorToolbar.tsx` (117 lines): Log/JSONL selector, target temperature input, live polling toggle, manual refresh, reset-and-read, and checkpoint resume trigger.
+    - `LiveMonitorAlertsAndKpis.tsx` (202 lines): Collapsible CRITICAL/WARNING alert banner, error notice, and 6-card real-time MD telemetry KPI strip.
+    - `ResumeCommandCard.tsx` (67 lines): Checkpoint (`-cpi -append`) resume command preview with copy and HITL confirm-execute controls.
+  - Added 8 Vitest unit tests in `src/panels/liveMonitor/__tests__/liveMonitorHelpers.test.ts` (175 lines) covering numeric/scientific formatting, `telemetry.jsonl` priority over `md.log`, remote/local path resolution, resume `deffnm` derivation, sliding-window reset & 400-point capping, health verdict transitions (`CRITICAL` / `WARNING` / `finished` / `healthy`), metric series filtering, and ECharts option generation in dark/white canvas modes.
+  - Added `test_live_monitor_panel_modularized` in `tests/test_architecture_modularity.py` enforcing `LiveMonitorPanel.tsx <= 280` lines and every production submodule under `src/panels/liveMonitor/` `<= 380` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **142/142 passed** (10 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,312 modules, 6.50s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **21/21 passed** (`test_live_monitor_panel_modularized` & `test_v030_live_monitor_ssh_and_14_mcp_tools` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **141/141 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `xvg_edr_hardening_matrix` 12 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign D6**: Modularize `src/panels/HardwareTunerPanel.tsx` (608 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
+  - **Campaign D7**: Harden `crates/gmx-core/src/xtc.rs` & `dmtj.rs` streaming/PBC/unwrapping edge-case regression matrix.
+
 
 
 
