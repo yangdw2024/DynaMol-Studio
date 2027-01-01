@@ -468,6 +468,33 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Release Checkpoint (Pending User Confirmation)**: Local `main` is ahead 17 commits (Campaigns A1–D8 complete); awaiting explicit user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
   - **Campaign D9**: Modularize `src/tabs/MmpbsaTab.tsx` (516 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
 
+---
+
+## Run #17 — Campaign D9: `MmpbsaTab.tsx` Modularization, Pure MM/PBSA Helpers & Architecture Guard
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `0d6e736` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts; local `codex`/`agy` usage/credits exhausted in prior runs)
+- **Diagnosis**:
+  - `src/tabs/MmpbsaTab.tsx` (**517 lines**) was the single largest remaining frontend component, combining default MM/PBSA configuration, force-field/GB presets, workspace file path synchronization, `-cp` topology input validation, `gmx_MMPBSA` configuration form UI, and `mmpbsa.in` preview / thermodynamic ΔG breakdown table rendering in one file.
+- **Implementation Summary**:
+  - Slimmed `src/tabs/MmpbsaTab.tsx` from **517 lines** to **219 lines** (`-57.6%` LOC) while preserving all 3 contract identifiers checked by `tests/test_frontend_themes_and_palettes.py` (`buildMmpbsaRunCommand`, `parseMmpbsaResults`, `gromacs_tpr_native`) and maintaining zero legacy `bg-slate-*` / `uppercase` classes.
+  - Extracted 3 focused production modules under `src/tabs/mmpbsa/` (all `<= 260` lines):
+    - `mmpbsaHelpers.ts` (98 lines): `DEFAULT_MMPBSA_CONFIG`, `MMPBSA_FF_PRESETS` (4 presets), `MMPBSA_IGB_OPTIONS` (3 GB models), `joinMmpbsaPath`, `resolveWorkspaceDefaults`, `validateMmpbsaRunInputs`, `isTotalEnergyComponent`, `formatDeltaTotalBadge`.
+    - `MmpbsaConfigForm.tsx` (251 lines): Header, frame/temperature/force-field preset controls, GB/PB/IE/per-residue decomposition toggles, 4 `FilePathInput`s (`-cs`, `-ct`, `-ci`, `-cp`), Receptor/Ligand index group selectors, filenames, and 7 action buttons.
+    - `MmpbsaResultsPanel.tsx` (96 lines): `mmpbsa.in` `<pre>` preview and publication-style thermodynamic breakdown table with `ΔG_total` badge.
+  - Added 6 Vitest unit tests in `src/tabs/mmpbsa/__tests__/mmpbsaHelpers.test.ts` (79 lines) covering defaults/presets, Windows/POSIX/UNC path joining, workspace file synchronization, `gromacs_tpr_native` `-cp` validation, total-row detection, and `ΔG_total` badge formatting.
+  - Added `test_mmpbsa_tab_modularized` in `tests/test_architecture_modularity.py` enforcing `MmpbsaTab.tsx <= 240` lines and every production submodule under `src/tabs/mmpbsa/` `<= 260` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **163/163 passed** (13 test files, **+6 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,325 modules, 9.98s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **24/24 passed** (`test_mmpbsa_tab_modularized` & `test_3d_viewport_licorice_labels_and_tauri_bridge_fix` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Release Checkpoint (Pending User Confirmation)**: Local `main` is ahead 18 commits (Campaigns A1–D9 complete); awaiting explicit user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
+  - **Campaign D10**: Modularize `src/panels/GmxOmniCommandPanel.tsx` (466 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
+
 
 
 

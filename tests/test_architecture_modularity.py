@@ -365,6 +365,35 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"StructureTab production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_mmpbsa_tab_modularized(self):
+        tab_path = REPO_ROOT / "src" / "tabs" / "MmpbsaTab.tsx"
+        tab_lines = len(tab_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            tab_lines,
+            240,
+            f"src/tabs/MmpbsaTab.tsx must stay a slim orchestrator (got {tab_lines} lines)",
+        )
+
+        mp_dir = REPO_ROOT / "src" / "tabs" / "mmpbsa"
+        required = [
+            mp_dir / "mmpbsaHelpers.ts",
+            mp_dir / "MmpbsaConfigForm.tsx",
+            mp_dir / "MmpbsaResultsPanel.tsx",
+            mp_dir / "__tests__" / "mmpbsaHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized mmpbsa module: {module.name}")
+
+        for module in mp_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                260,
+                f"MmpbsaTab production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
