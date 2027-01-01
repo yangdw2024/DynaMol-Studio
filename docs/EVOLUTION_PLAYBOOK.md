@@ -376,6 +376,35 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D6**: Modularize `src/panels/HardwareTunerPanel.tsx` (608 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
   - **Campaign D7**: Harden `crates/gmx-core/src/xtc.rs` & `dmtj.rs` streaming/PBC/unwrapping edge-case regression matrix.
 
+---
+
+## Run #14 — Campaign D6: `HardwareTunerPanel.tsx` Modularization, Pure Hardware/MDP Helpers & Architecture Guard
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `4d15cf6` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts; local `codex`/`agy` usage/credits exhausted in prior runs)
+- **Diagnosis**:
+  - `src/panels/HardwareTunerPanel.tsx` (**609 lines**) was the single largest remaining frontend component, combining host GPU & Blackwell `sm_120` PTX pre-flight probing, MDP Performance Doctor auditing/patching, 20 ps micro-benchmarking, single-GPU `-pinoffset` dual-job concurrency planning, binary CRLF integrity scanning, smart `.cpt` resume, and Windows NVMe scratch staging script export in one monolith.
+- **Implementation Summary**:
+  - Slimmed `src/panels/HardwareTunerPanel.tsx` from **609 lines** to **244 lines** (`-59.9%` LOC) while preserving all 3 contract identifiers checked by `tests/test_frontend_themes_and_palettes.py` (`sm_120`, `pinoffset`, `GMX_CUDA_GRAPH`) and maintaining zero legacy `bg-slate-*` / `uppercase` classes.
+  - Extracted 5 focused production modules under `src/panels/hardwareTuner/` (all `<= 130` lines):
+    - `hardwareTunerHelpers.ts` (80 lines): `SAMPLE_LEGACY_MDP`, `joinWorkspacePath`, `resolveHardwareDefaults`, `describeSm120Status`, `formatRecommendedMdrunCommand`, `buildScratchFilename`, `normalizePositiveNumber`.
+    - `HardwareAuditSection.tsx` (94 lines): Host GPU & Blackwell `sm_120` PTX pre-flight header, `gmx` path input, 4-card hardware telemetry strip, and alert list.
+    - `MdpDoctorSection.tsx` (121 lines): Workspace `.mdp` loader, source textarea, speedup/stage summary, findings list, patch/open-editor buttons, and recommended `mdrun` parameter preview.
+    - `BenchmarkAndConcurrencySection.tsx` (129 lines): 20 ps micro-benchmark form and single-GPU `-pinoffset` dual-job concurrency calculator with VRAM/temperature guard banner.
+    - `WindowsGuardrailsSection.tsx` (104 lines): Binary CRLF integrity scanner + report banner, smart `.cpt` resume controls for GROMACS/DynaMol, and NVMe Scratch `.ps1` exporter.
+  - Added 7 Vitest unit tests in `src/panels/hardwareTuner/__tests__/hardwareTunerHelpers.test.ts` (131 lines) covering Windows/POSIX workspace path joining, hardware default fallbacks, Blackwell `sm_120` PTX status classification, `GMX_CUDA_GRAPH` command formatting, scratch script naming, positive numeric input guards, and `SAMPLE_LEGACY_MDP` bottleneck directives.
+  - Added `test_hardware_tuner_panel_modularized` in `tests/test_architecture_modularity.py` enforcing `HardwareTunerPanel.tsx <= 260` lines and every production submodule under `src/panels/hardwareTuner/` `<= 260` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **149/149 passed** (11 test files, **+7 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,317 modules, 6.82s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **22/22 passed** (`test_hardware_tuner_panel_modularized` & `test_v030_live_monitor_ssh_and_14_mcp_tools` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **141/141 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `xvg_edr_hardening_matrix` 12 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Campaign D7**: Harden `crates/gmx-core/src/xtc.rs` & `dmtj.rs` streaming/PBC/unwrapping edge-case regression matrix.
+  - **Campaign D8**: Modularize `src/tabs/StructureTab.tsx` (573 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
+
 
 
 
