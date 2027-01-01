@@ -350,11 +350,14 @@ class ArchitectureModularityTests(unittest.TestCase):
         st_dir = REPO_ROOT / "src" / "tabs" / "structure"
         required = [
             st_dir / "structureHelpers.ts",
+            st_dir / "complexPrepHelpers.ts",
             st_dir / "StructureToolboxSection.tsx",
+            st_dir / "ComplexPrepSection.tsx",
             st_dir / "ItpMergerSection.tsx",
             st_dir / "TopologyAuditSection.tsx",
             st_dir / "LogValidationSection.tsx",
             st_dir / "__tests__" / "structureHelpers.test.ts",
+            st_dir / "__tests__" / "complexPrepHelpers.test.ts",
         ]
         for module in required:
             self.assertTrue(module.is_file(), f"Missing modularized structure module: {module.name}")

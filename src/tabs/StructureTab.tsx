@@ -23,6 +23,7 @@ import {
   type ToolPreset,
 } from "./structure/structureHelpers";
 import { StructureToolboxSection } from "./structure/StructureToolboxSection";
+import { ComplexPrepSection } from "./structure/ComplexPrepSection";
 import { ItpMergerSection } from "./structure/ItpMergerSection";
 import { TopologyAuditSection } from "./structure/TopologyAuditSection";
 import { LogValidationSection } from "./structure/LogValidationSection";
@@ -199,6 +200,13 @@ export const StructureTab: React.FC<StructureTabProps> = ({
         onMergeMolCountChange={setMergeMolCount}
         onMergeItp={handleMergeItp}
         onOpenEditorFile={onOpenEditorFile}
+      />
+
+      <ComplexPrepSection
+        workDir={workDir}
+        gmxBin={gmxBin}
+        onExecuteCommands={onExecuteCommands}
+        onLog={onLog}
       />
 
       <TopologyAuditSection

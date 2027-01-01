@@ -644,6 +644,33 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E5**: Automated Protein-Ligand complex prep & `index.ndx` group builder wizard (ACPYPE/GAFF2/CGenFF `.itp` + `[ atomtypes ]` hoisting + interactive residue/group selection).
   - **Campaign E6**: Multi-trajectory / multi-system comparative batch analysis in `XvgAnalyzerPanel` & publication-ready multi-panel figure export (SVG/PNG composite layout with unified journal typography).
 
+---
+
+## Run #23 — Campaign E5 (v0.7.0 Feature Expansion #5): Automated Protein-Ligand & Membrane Complex Prep + `index.ndx` / `posre_lig.itp` Group Builder Wizard
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `c9acfbf` (`v0.6.0` + local ahead 4)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `StructureTab` already supported directive-safe `.itp` merging (`ItpMergerSection`) and preflight topology auditing (`TopologyAuditSection`), but lacked a guided workflow for the two most error-prone steps in biomolecular protein-ligand & membrane MD setup:
+    1. Building `index.ndx` coupling groups (`Protein_LIG` / `Protein_POPC` / custom residue selections) with matching `tc-grps` guidance to prevent thermostat instability on small ligands.
+    2. Generating heavy-atom ligand position restraints (`posre_lig.itp` via `make_ndx` `0 & ! a H*` + `genrestr -fc K K K`) and the exact `#ifdef POSRES_LIG` / `#include` footer snippet.
+- **Implementation Summary**:
+  - Added `src/tabs/structure/complexPrepHelpers.ts` (**153 lines**): `ComplexPrepPreset`, `ComplexPrepConfig`, `DEFAULT_COMPLEX_PREP_CONFIG`, `sanitizeGmxToken`, `sanitizeNdxExpression`, `clampForceConstant` (`[10, 50000]`), `buildMakeNdxStdin` (protein-ligand, membrane-protein, and custom selection presets), `buildComplexIndexCommand`, `buildLigandRestraintCommands` (2-step heavy-atom `! a H*` vs. 1-step all-atom `genrestr`), `buildPosreIncludeSnippet`, and `buildCouplingGroupsSummary`.
+  - Added `src/tabs/structure/ComplexPrepSection.tsx` (**184 lines**): Interactive preset switcher (`蛋白-配体复合物`, `膜蛋白体系`, `自定义残基/选区`), structure/ligand `.gro` pickers, residue name & force-constant controls, heavy-atoms-only toggle, live `tc-grps` & `make_ndx` stdin preview, one-click `index.ndx` and `posre_lig.itp` runners, and one-click `#ifdef POSRES_LIG` clipboard copy.
+  - Wired `ComplexPrepSection` into `src/tabs/StructureTab.tsx` (**234 lines**, well within `<= 240` guard).
+  - Added 8 Vitest unit tests in `src/tabs/structure/__tests__/complexPrepHelpers.test.ts` (**102 lines**) covering token/expression sanitization, force-constant clamping, all 3 preset `make_ndx` scripts, heavy-atom vs. all-atom `genrestr` pipelines, `#ifdef POSRES_LIG` snippet generation, and `tc-grps` recommendations.
+  - Extended `test_structure_tab_modularized` in `tests/test_architecture_modularity.py` to enforce the presence and `<= 220`-line bound of `complexPrepHelpers.ts`, `ComplexPrepSection.tsx`, and `complexPrepHelpers.test.ts`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **210/210 passed** (19 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,339 modules, 9.97s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_structure_tab_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E6**: Multi-trajectory / multi-system comparative batch analysis in `XvgAnalyzerPanel` (multi-file overlay alignment, delta-curve / replicate mean ± SD envelope, and publication-ready SVG/PNG export).
+  - **Campaign E7**: End-to-end GROMACS Free-Energy Perturbation (FEP / Alchemical `lambda`-window) MDP & `gmx bar` workflow builder in `AdvancedSamplingTab`.
+
 
 
 
