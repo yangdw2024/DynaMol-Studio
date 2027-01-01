@@ -556,6 +556,38 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E3**: Umbrella Sampling / Pull-Code PMF workflow builder & `gmx wham` automation in `AdvancedSamplingTab` (coupled with modularizing `AdvancedSamplingTab.tsx`, 434 lines).
   - **Campaign E4**: Multi-Job Live Cockpit upgrades (ETA ns/day estimation, walltime alerts, log diff/diagnosis) in `TerminalJobsPanel.tsx` (448 lines).
 
+---
+
+## Run #20 — Campaign E2 (v0.7.0 Feature Expansion #2): Interactive 3D Molecular Geometry Measurement Suite (Distance / Angle / Dihedral + Live Trajectory Tracking + TSV Export)
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `ff9c832` (`v0.6.0` + local ahead 1)
+- **Execution Mode**: Direct orchestrator implementation (local `codex` in usage quota cooldown until 11:13 AM; serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `MoleculeViewport3D` supported 3Dmol rendering, PBC unit-cell wireframe, SA Z-cut plane, XTC/DMTJ streaming, and single-atom coordinate inspection, but lacked interactive molecular geometry measurement tools (atom-pair distance in Å/nm, 3-atom bond angle in degrees, 4-atom signed IUPAC dihedral/torsion angle, live coordinate tracking during trajectory scrubbing, and TSV export).
+- **Implementation Summary**:
+  - Created `src/panels/viewport3d/geometryMeasure.ts` (**354 lines**, guard `<= 380`):
+    - Pure vector geometry engine: `computeDistanceAngstrom`, `computeAngleDeg` (clamped dot product `[0°, 180°]`), and `computeDihedralDeg` (Praxeolitic `atan2` signed IUPAC torsion `(-180°, 180°]`, immune to `acos` sign ambiguity and collinear/zero-length `NaN`s).
+    - Pure atom-picking state machine (`pushPickedAtomForMeasure`) rejecting duplicate consecutive atom serials and auto-completing 2/3/4-atom measurements.
+    - Live trajectory coordinate synchronizer (`syncMeasurementsWithLiveAtoms`) recomputing distances/angles/dihedrals dynamically as `stream.frameIdx` scrubs or plays.
+    - 3Dmol overlay renderer (`drawMeasurementsOnViewer`: color-coded dashed segments, pending/measured atom highlight spheres, midpoint/vertex labels) plus `drawSoluteAtomLabels` and `formatMeasurementsTsv`.
+  - Updated `src/panels/viewport3d/types.ts` (**44 lines**, guard `<= 380`): exported `MeasureMode` (`"off" | "distance" | "angle" | "dihedral"`).
+  - Updated `src/panels/viewport3d/ViewportToolbar.tsx` (**337 lines**, guard `<= 380`): added `Ruler` icon & 3D geometry measurement mode selector (`测量: 关` / `测距 (2 原子)` / `测键角 (3 原子)` / `测二面角 (4 原子)`).
+  - Updated `src/panels/viewport3d/ViewportOverlayHud.tsx` (**238 lines**, guard `<= 380`): added interactive top-right 3D geometry measurement panel with live atom-pick progress, individual deletion, one-click TSV clipboard copy, and clear-all controls.
+  - Updated `src/panels/MoleculeViewport3D.tsx` (**445 lines**, guard `<= 450`): wired click-to-measure state via refs (no GLModel rebuild on mode switch), synchronized live trajectory frame updates, and delegated solute label rendering to `drawSoluteAtomLabels`.
+  - Created `src/panels/viewport3d/__tests__/geometryMeasure.test.ts` (**163 lines**, **9 new Vitest tests**) covering 3D distance, bond angles, signed IUPAC dihedral chirality (`0° / 180° / +90° / -90°`), collinear/zero-vector guards, atom extraction, duplicate-serial rejection, live trajectory sync, TSV export, and 3Dmol viewer drawing calls.
+  - Updated `tests/test_architecture_modularity.py` (`test_molecule_viewport_3d_modularized`) to guard `geometryMeasure.ts` (`<= 380` lines) and `__tests__/geometryMeasure.test.ts`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **186/186 passed** (16 test files, **+9 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,331 modules, 9.59s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **25/25 passed** (`test_molecule_viewport_3d_modularized`, `test_manifest_versions_aligned`, `test_gmx_core_production_zero_unwrap` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E3**: Umbrella Sampling / Pull-Code PMF workflow builder & `gmx wham` automation in `AdvancedSamplingTab` (coupled with modularizing `AdvancedSamplingTab.tsx`, 434 lines).
+  - **Campaign E4**: Multi-Job Live Cockpit upgrades (ETA ns/day estimation, walltime alerts, log diff/diagnosis) coupled with modularizing `TerminalJobsPanel.tsx` (448 lines).
+
+
 
 
 

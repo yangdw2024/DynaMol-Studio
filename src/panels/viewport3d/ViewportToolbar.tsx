@@ -7,15 +7,18 @@ import {
   Layers,
   RefreshCw,
   RotateCcw,
+  Ruler,
   Sparkles,
 } from "lucide-react";
 import type { Structure3DData, WorkspaceOverview } from "../../types/gromacs";
 import { exportMolnovaScene, pickFile } from "../../services/tauriBridge";
 import { triggerTextDownload } from "../../utils/chartTheme";
+import { MEASURE_MODE_OPTIONS } from "./geometryMeasure";
 import type {
   CanvasBg,
   ColorScheme,
   LabelScope,
+  MeasureMode,
   RenderStyle,
   ViewPreset,
 } from "./types";
@@ -38,6 +41,7 @@ export interface ViewportToolbarProps {
   showBox: boolean;
   enableZCut: boolean;
   canvasBg: CanvasBg;
+  measureMode: MeasureMode;
   onChangeFile: (file: string) => void;
   onReload: () => void;
   onSeedDemoWorkspace?: () => void;
@@ -48,6 +52,7 @@ export interface ViewportToolbarProps {
   onToggleBox: () => void;
   onToggleZCut: () => void;
   onCanvasBgChange: (bg: CanvasBg) => void;
+  onMeasureModeChange: (mode: MeasureMode) => void;
   onApplyViewPreset: (preset: ViewPreset) => void;
 }
 
@@ -251,6 +256,30 @@ export function ViewportToolbar(props: ViewportToolbarProps) {
         <option value="dark">背景: 深灰</option>
         <option value="black">背景: 纯黑</option>
       </select>
+
+      <div className="flex items-center gap-1">
+        <Ruler
+          className="w-3.5 h-3.5 shrink-0"
+          style={{ color: props.measureMode !== "off" ? "var(--accent)" : "var(--text-muted)" }}
+        />
+        <select
+          value={props.measureMode}
+          onChange={(e) => props.onMeasureModeChange(e.target.value as MeasureMode)}
+          className="gmx-select gmx-select-inline h-7 text-[11.5px]"
+          style={
+            props.measureMode !== "off"
+              ? { borderColor: "var(--accent-border)", color: "var(--accent)" }
+              : undefined
+          }
+          title="3D 交互几何测量：点击原子测量键长 / 键角 / 二面角"
+        >
+          {MEASURE_MODE_OPTIONS.map((opt) => (
+            <option key={opt.value} value={opt.value}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </div>
 
       <div className="ml-auto flex flex-wrap items-center gap-1">
         <button

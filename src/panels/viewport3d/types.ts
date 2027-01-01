@@ -29,6 +29,8 @@ export type CanvasBg = "auto" | "white" | "dark" | "black";
 
 export type LabelScope = "off" | "heavy" | "all";
 
+export type MeasureMode = "off" | "distance" | "angle" | "dihedral";
+
 export type ViewPreset = "front" | "side" | "top" | "reset";
 
 /** 3Dmol selection for every water model residue name supported by GROMACS. */

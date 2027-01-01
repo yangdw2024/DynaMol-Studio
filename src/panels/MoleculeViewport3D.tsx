@@ -14,10 +14,19 @@ import type {
   CanvasBg,
   ColorScheme,
   LabelScope,
+  MeasureMode,
   MoleculeViewport3DProps,
   RenderStyle,
   ViewPreset,
 } from "./viewport3d/types";
+import {
+  drawMeasurementsOnViewer,
+  drawSoluteAtomLabels,
+  extractPickedAtomCoord,
+  pushPickedAtomForMeasure,
+  syncMeasurementsWithLiveAtoms,
+} from "./viewport3d/geometryMeasure";
+import type { GeometryMeasurement, PickedAtomCoord } from "./viewport3d/geometryMeasure";
 import {
   buildColorSpec,
   buildStyleSpec,
@@ -68,6 +77,14 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
   const [zCutRatio, setZCutRatio] = useState(0.75);
   const [labelScope, setLabelScope] = useState<LabelScope>("off");
   const [pickedAtomInfo, setPickedAtomInfo] = useState("");
+  const [measureMode, setMeasureMode] = useState<MeasureMode>("off");
+  const [pendingAtoms, setPendingAtoms] = useState<PickedAtomCoord[]>([]);
+  const [measurements, setMeasurements] = useState<GeometryMeasurement[]>([]);
+  const measureModeRef = useRef<MeasureMode>("off");
+  const pendingAtomsRef = useRef<PickedAtomCoord[]>([]);
+  const measureSeqRef = useRef<number>(1);
+  measureModeRef.current = measureMode;
+  pendingAtomsRef.current = pendingAtoms;
 
   const availableFiles = [...(overview?.gro_files ?? []), ...(overview?.pdb_files ?? [])];
   const availableXtcs = [...(overview?.xtc_files ?? []), ...(overview?.dmtj_files ?? [])];
@@ -115,8 +132,9 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
           opacity: 0.35,
         });
       }
+      drawMeasurementsOnViewer(viewer, measurements, pendingAtoms, bgHex);
     },
-    [data, showBox, enableZCut, zCutRatio]
+    [data, showBox, enableZCut, zCutRatio, measurements, pendingAtoms]
   );
 
   const applyModelStyles = useCallback(
@@ -205,10 +223,18 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
 
   useEffect(() => {
     setPickedAtomInfo("");
+    setPendingAtoms([]);
+    setMeasurements([]);
     setError(null);
     if (activeStructureFile) void reloadStructure(activeStructureFile);
     else setData(null);
   }, [workDir, activeStructureFile]);
+
+  // Keep active geometry measurements synchronized with live trajectory frame coordinates.
+  useEffect(() => {
+    if (measurements.length === 0 || atomsRef.current.length === 0) return;
+    setMeasurements((prev) => syncMeasurementsWithLiveAtoms(prev, atomsRef.current));
+  }, [stream.frameIdx]);
 
   // Initialize the 3Dmol WebGL viewer + ResizeObserver once.
   useEffect(() => {
@@ -270,6 +296,21 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
       setPickedAtomInfo(
         `${atom.resn}${atom.resi}:${atom.atom} (${atom.elem}) · (${(atom.x / 10).toFixed(3)}, ${(atom.y / 10).toFixed(3)}, ${(atom.z / 10).toFixed(3)}) nm`
       );
+      const picked = extractPickedAtomCoord(atom);
+      if (picked && measureModeRef.current !== "off") {
+        const { nextPending, completed } = pushPickedAtomForMeasure(
+          measureModeRef.current,
+          pendingAtomsRef.current,
+          picked,
+          measureSeqRef.current
+        );
+        setPendingAtoms(nextPending);
+        if (completed) {
+          measureSeqRef.current += 1;
+          setMeasurements((prev) => [...prev, completed]);
+          onLog("system", `3D 几何测量 (${completed.kind}): ${completed.formatted}`);
+        }
+      }
     });
     viewer.zoomTo(showSolvent ? {} : SOLUTE_SEL);
     viewer.render();
@@ -281,29 +322,15 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
     if (!viewer || !modelRef.current || !data) return;
     const bgHex = resolveBgHex();
     viewer.setBackgroundColor(bgHex, 1.0);
-    applyModelStyles(viewer, stream.isPlaying);
-    redrawShapesOnly(viewer, bgHex);
     try {
       viewer.removeAllLabels?.();
     } catch {
       /* ignore */
     }
-    if (labelScope !== "off" && !stream.isPlaying) {
-      const targetAtoms = modelRef.current
-        .selectedAtoms(SOLUTE_SEL)
-        .filter((a: any) => (labelScope === "heavy" ? a.elem !== "H" : true));
-      const labelFg = autoContrastTextColor(bgHex);
-      for (const atom of targetAtoms) {
-        viewer.addLabel(atom.atom || atom.elem, {
-          position: { x: atom.x, y: atom.y, z: atom.z },
-          fontSize: 10,
-          fontColor: labelFg,
-          backgroundColor: bgHex,
-          backgroundOpacity: 0.65,
-          borderThickness: 0,
-          inFront: true,
-        });
-      }
+    applyModelStyles(viewer, stream.isPlaying);
+    redrawShapesOnly(viewer, bgHex);
+    if (!stream.isPlaying) {
+      drawSoluteAtomLabels(viewer, modelRef.current, SOLUTE_SEL, labelScope, bgHex, autoContrastTextColor(bgHex));
     }
     viewer.render();
   }, [
@@ -354,6 +381,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
         showBox={showBox}
         enableZCut={enableZCut}
         canvasBg={canvasBg}
+        measureMode={measureMode}
         onChangeFile={onChangeFile}
         onReload={() => void reloadStructure(activeStructureFile)}
         onSeedDemoWorkspace={onSeedDemoWorkspace}
@@ -364,6 +392,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
         onToggleBox={() => setShowBox((v) => !v)}
         onToggleZCut={() => setEnableZCut((v) => !v)}
         onCanvasBgChange={setCanvasBg}
+        onMeasureModeChange={(m) => { setMeasureMode(m); setPendingAtoms([]); }}
         onApplyViewPreset={applyViewPreset}
       />
       <div className="relative flex-1 min-h-[240px] w-full overflow-hidden">
@@ -378,6 +407,15 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
           shownBox={shownBox}
           xtcSession={stream.xtcSession}
           activeFrameAtoms={stream.activeFrameAtoms}
+          measureMode={measureMode}
+          pendingAtoms={pendingAtoms}
+          measurements={measurements}
+          onRemoveMeasurement={(id) => setMeasurements((prev) => prev.filter((x) => x.id !== id))}
+          onClearMeasurements={() => { setPendingAtoms([]); setMeasurements([]); }}
+          onCopyMeasurements={(tsv) => {
+            void navigator.clipboard?.writeText(tsv);
+            onLog("system", `已复制 ${measurements.length} 条 3D 几何测量记录 (TSV)`);
+          }}
           onSeedDemoWorkspace={onSeedDemoWorkspace}
           onZCutRatioChange={setZCutRatio}
         />

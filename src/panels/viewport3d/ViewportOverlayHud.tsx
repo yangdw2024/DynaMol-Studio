@@ -1,5 +1,12 @@
-import { Sparkles } from "lucide-react";
+import { Copy, Ruler, Sparkles, Trash2, X } from "lucide-react";
 import type { Structure3DData, XtcTrajectorySummary } from "../../types/gromacs";
+import type { MeasureMode } from "./types";
+import {
+  formatAtomShortLabel,
+  formatMeasurementsTsv,
+  requiredAtomsForMode,
+} from "./geometryMeasure";
+import type { GeometryMeasurement, PickedAtomCoord } from "./geometryMeasure";
 
 export interface ViewportOverlayHudProps {
   loading: boolean;
@@ -11,6 +18,12 @@ export interface ViewportOverlayHudProps {
   shownBox: [number, number, number];
   xtcSession: XtcTrajectorySummary | null;
   activeFrameAtoms: number | null;
+  measureMode: MeasureMode;
+  pendingAtoms: PickedAtomCoord[];
+  measurements: GeometryMeasurement[];
+  onRemoveMeasurement: (id: string) => void;
+  onClearMeasurements: () => void;
+  onCopyMeasurements?: (tsv: string) => void;
   onSeedDemoWorkspace?: () => void;
   onZCutRatioChange: (ratio: number) => void;
 }
@@ -89,6 +102,80 @@ export function ViewportOverlayHud(props: ViewportOverlayHudProps) {
             {(data.z_min + (Math.max(data.z_max, shownBox[2]) - data.z_min) * props.zCutRatio).toFixed(2)}{" "}
             nm ({Math.round(props.zCutRatio * 100)}%)
           </span>
+        </div>
+      )}
+
+      {data && (props.measureMode !== "off" || props.measurements.length > 0) && (
+        <div
+          className="absolute right-2 w-[268px] max-h-[210px] overflow-y-auto px-2.5 py-2 rounded-lg text-[11px] flex flex-col gap-1.5"
+          style={{
+            top: props.enableZCut ? "3rem" : "0.5rem",
+            backgroundColor: "var(--bg-panel)",
+            border: "1px solid var(--border-subtle)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1 font-medium" style={{ color: "var(--accent)" }}>
+              <Ruler className="w-3.5 h-3.5" />
+              几何测量 ({props.measurements.length})
+            </span>
+            {props.measurements.length > 0 && (
+              <div className="flex items-center gap-1">
+                {props.onCopyMeasurements && (
+                  <button
+                    type="button"
+                    onClick={() => props.onCopyMeasurements?.(formatMeasurementsTsv(props.measurements))}
+                    title="复制全部测量值为 TSV"
+                    className="gmx-btn gmx-btn-sm px-1.5 py-0.5 text-[10.5px]"
+                  >
+                    <Copy className="w-3 h-3" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={props.onClearMeasurements}
+                  title="清空全部测量"
+                  className="gmx-btn gmx-btn-sm px-1.5 py-0.5 text-[10.5px]"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            )}
+          </div>
+          {props.measureMode !== "off" && (
+            <div className="text-[10.5px] font-mono" style={{ color: "var(--text-secondary)" }}>
+              已选 {props.pendingAtoms.length}/{requiredAtomsForMode(props.measureMode)} 原子
+              {props.pendingAtoms.length > 0
+                ? `: ${props.pendingAtoms.map(formatAtomShortLabel).join(" → ")}`
+                : "（点击 3D 原子拾取）"}
+            </div>
+          )}
+          {props.measurements.map((m) => (
+            <div
+              key={m.id}
+              className="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded font-mono text-[10.5px]"
+              style={{ backgroundColor: "var(--bg-subtle)" }}
+            >
+              <div className="min-w-0 truncate" title={m.atoms.map(formatAtomShortLabel).join(" - ")}>
+                <span style={{ color: "var(--text-secondary)" }}>
+                  {m.atoms.map(formatAtomShortLabel).join("-")}
+                </span>
+                <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                  {m.formatted}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => props.onRemoveMeasurement(m.id)}
+                title="删除该测量"
+                className="shrink-0 p-0.5 rounded hover:opacity-80"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          ))}
         </div>
       )}
 
