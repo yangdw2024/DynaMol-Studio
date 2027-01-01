@@ -8,13 +8,14 @@ use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use crate::text::validate_fs_path;
-use crate::xvg::{XvgData, XvgSeries};
+use crate::xvg::{downsample_points, XvgData, XvgSeries};
 use crate::CoreError;
 
 const ENX_HEADER_MAGIC: i32 = -55555;
 const ENX_FRAME_MAGIC: i32 = -7777777;
 const ENX_MAX_VERSION: i32 = 5;
 const MAX_EDR_TERMS: usize = 512;
+const MAX_EDR_POINTS_RAW: usize = 2_000_000;
 const MAX_EDR_SUBBLOCK_ITEMS: usize = 16_000_000;
 const MAX_STRING_SUBBLOCK_ITEMS: usize = 65_536;
 const MAX_TOTAL_SUBBLOCKS_PER_FRAME: usize = 4096;
@@ -459,7 +460,7 @@ pub fn parse_edr_with_summary(
         total_frames += 1;
 
         for (i, val) in frame_vals.into_iter().enumerate() {
-            if i < nre && val.is_finite() {
+            if i < nre && val.is_finite() && cols[i].len() < MAX_EDR_POINTS_RAW {
                 cols[i].push([hdr.time_ps, val]);
             }
         }
@@ -475,18 +476,12 @@ pub fn parse_edr_with_summary(
         .unwrap_or("ener.edr")
         .to_string();
 
-    let cap = max_points_per_series.max(100);
     let series: Vec<XvgSeries> = terms
         .iter()
         .zip(cols)
         .filter(|(_, pts)| !pts.is_empty())
         .map(|(term, pts)| {
-            let sampled = if pts.len() > cap {
-                let step = (pts.len() as f64 / cap as f64).ceil() as usize;
-                pts.into_iter().step_by(step.max(1)).collect()
-            } else {
-                pts
-            };
+            let sampled = downsample_points(pts, max_points_per_series);
             let label = if term.unit.is_empty() {
                 term.name.clone()
             } else {
@@ -555,7 +550,18 @@ pub fn write_enx_v5_edr(
             "写出 EDR 失败：能量项与帧列表均不能为空".into(),
         ));
     }
+    if terms.len() > MAX_EDR_TERMS {
+        return Err(CoreError::Validation(format!(
+            "写出 EDR 失败：能量项数量 ({}) 超出上限 ({MAX_EDR_TERMS})",
+            terms.len()
+        )));
+    }
     let nre = terms.len();
+    if frames.iter().any(|(_, _, vals)| vals.len() != nre) {
+        return Err(CoreError::Validation(
+            "EDR 帧数据长度与能量项数不一致".into(),
+        ));
+    }
     let mut w = BufWriter::new(File::create(path)?);
     w.write_all(&ENX_HEADER_MAGIC.to_be_bytes())?;
     w.write_all(&ENX_MAX_VERSION.to_be_bytes())?;

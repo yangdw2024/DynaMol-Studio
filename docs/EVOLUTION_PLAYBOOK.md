@@ -315,6 +315,39 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign D4**: Harden `crates/gmx-core/src/xvg.rs` / `edr.rs` edge-case regression coverage (malformed Grace directives, mixed precision, huge-file streaming bounds).
   - **Campaign D5**: Audit next largest remaining frontend panels (`LiveMonitorPanel.tsx`, `StructureTab.tsx`, `TrajectoryTab.tsx`) and apply modularization + Vitest guards where beneficial.
 
+---
+
+## Run #12 — Campaign D4: `xvg.rs` & `edr.rs` Scientific Parser Hardening & Edge-Case Regression Matrix
+- **Date**: 2026-12-31
+- **Baseline HEAD**: `fac0b88` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (local `codex` busy on unrelated `wavecraft` workspace; avoided concurrent Windows CPU/RAM contention)
+- **Diagnosis**:
+  - Deep audit of `crates/gmx-core/src/xvg.rs` and `crates/gmx-core/src/edr.rs` surfaced **5 real scientific parser & durability defects**:
+    1. **Index-out-of-bounds panic in `parse_csv_as_xvg`**: when row 0 had `NaN`/`Inf` in column 1 followed by a valid number in column 2, `if cols.len() <= idx { cols.push(Vec::new()); }` pushed only 1 vector and panicked indexing `cols[idx]`.
+    2. **Silent column-shift corruption in `parse_xvg_file`**: filtering out `NaN`/`Inf` into a flat `Vec<f64>` caused subsequent finite columns on the same row to shift left into earlier series.
+    3. **Grace directive bugs**: `@ subtitle "..."` matched `"title"` and overwrote `@ title "..."`; `@ sN legend "..."` pushed sequentially instead of indexing by `N`, mislabeling out-of-order or sparse series.
+    4. **Endpoint loss on downsampling**: `step_by(step)` in both `xvg.rs` and `edr.rs` could drop the final converged timestamp (`end_time_ps`).
+    5. **EDR durability & OOM bounds**: `parse_edr_with_summary` lacked a `MAX_EDR_POINTS_RAW` cap; `write_enx_v5_edr` did not check `terms.len() <= MAX_EDR_TERMS` and created/partially wrote files on disk before validating frame widths.
+- **Implementation Summary**:
+  - Hardened `crates/gmx-core/src/xvg.rs` (zero `.unwrap()` in production code):
+    - Fixed `parse_csv_as_xvg` and `parse_xvg_file` to preserve exact column alignment via `while cols.len() <= idx` and per-column finite checks (eliminating both the leading-`NaN` panic and silent column shifting).
+    - Added whole-directive `is_grace_directive` and indexed `parse_grace_series_legend` backed by `BTreeMap<usize, String>` so `@ subtitle` never overwrites `@ title` and out-of-order/sparse `sN` legends bind to exact series indices.
+    - Added shared `pub(crate) fn downsample_points` preserving both first and final endpoints while strictly honoring the `cap` budget.
+  - Hardened `crates/gmx-core/src/edr.rs` (zero `.unwrap()` in production code):
+    - Added `MAX_EDR_POINTS_RAW = 2_000_000` guard and reused `crate::xvg::downsample_points` so downsampled EDR traces retain `end_time_ps`.
+    - Enforced `terms.len() <= MAX_EDR_TERMS` and pre-validated all frame widths before `File::create(path)` in `write_enx_v5_edr` so invalid writes never leave partial corrupt `.edr` files on disk.
+  - Added 12 integration tests in `crates/gmx-core/tests/xvg_edr_hardening_matrix.rs` covering Grace `@ subtitle` / malformed directives, out-of-order & sparse `sN` legends, `NaN`/`Inf` column alignment, UTF-16LE BOM + CRLF, leading-`NaN` CSV panic guard, `ecofig` typographic labels, EDR v1 legacy decoding, auxiliary `fr_nre == 0` histogram frames, EDR `NaN`/`Inf` filtering, writer pre-validation bounds, and endpoint-preserving downsampling.
+- **Independent Multi-Tier Promotion Gate**:
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **141/141 passed** (`gmx-core` 58 + `ai_bridge_security_matrix` 9 + `hardening_matrix` 34 + `scheduler_and_biomol_matrix` 11 + `xvg_edr_hardening_matrix` 12 + `gmx-mcp` lib 1 + `gmx-studio-daemon` 10 + `mcp_contract_matrix` 6; **+12 new tests**)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+  - `npm test` (Vitest): **134/134 passed** (9 test files)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,308 modules, 6.03s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **20/20 passed** (`test_gmx_core_production_zero_unwrap` verified)
+- **Next Milestone Queue**:
+  - **Campaign D5**: Audit next largest remaining frontend panels (`LiveMonitorPanel.tsx`, `StructureTab.tsx`, `TrajectoryTab.tsx`) and apply modularization + Vitest + architecture guards where beneficial.
+  - **Campaign D6**: Harden `crates/gmx-core/src/xtc.rs` & `dmtj.rs` streaming/PBC/unwrapping edge-case regression matrix.
+
 
 
 

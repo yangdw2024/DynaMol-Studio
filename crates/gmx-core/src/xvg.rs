@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::text::{read_text_file_bounded, MAX_TEXT_READ_BYTES};
@@ -20,6 +21,30 @@ pub struct XvgData {
 
 const MAX_XVG_SERIES: usize = 128;
 const MAX_XVG_POINTS_RAW: usize = 2_000_000;
+
+/// Downsample a time series to at most `cap` points (minimum budget 100) while
+/// preserving both the first and final endpoint so converged final values are never lost.
+pub(crate) fn downsample_points(pts: Vec<[f64; 2]>, max_points_per_series: usize) -> Vec<[f64; 2]> {
+    let cap = max_points_per_series.max(100);
+    if pts.len() <= cap {
+        return pts;
+    }
+    let last_pt = pts.last().copied();
+    let step = (pts.len() as f64 / cap as f64).ceil() as usize;
+    let mut sampled: Vec<[f64; 2]> = pts.into_iter().step_by(step.max(1)).collect();
+    if let Some(last) = last_pt {
+        if sampled.last().copied() != Some(last) {
+            if sampled.len() >= cap {
+                if let Some(slot) = sampled.last_mut() {
+                    *slot = last;
+                }
+            } else {
+                sampled.push(last);
+            }
+        }
+    }
+    sampled
+}
 
 /// Format raw CSV/code headers into clean `ecofig.style.v1` typographic labels (zero ugly code underscores).
 pub fn format_scientific_axis_label(raw: &str) -> String {
@@ -92,7 +117,7 @@ pub fn parse_csv_as_xvg(path: &Path, max_points_per_series: usize) -> Result<Xvg
         for (idx, tok) in tokens[1..].iter().take(MAX_XVG_SERIES).enumerate() {
             if let Ok(y) = tok.parse::<f64>() {
                 if y.is_finite() {
-                    if cols.len() <= idx {
+                    while cols.len() <= idx {
                         cols.push(Vec::new());
                     }
                     if cols[idx].len() < MAX_XVG_POINTS_RAW {
@@ -125,17 +150,11 @@ pub fn parse_csv_as_xvg(path: &Path, max_points_per_series: usize) -> Result<Xvg
         "Observable".into()
     };
 
-    let cap = max_points_per_series.max(100);
     let series = cols
         .into_iter()
         .enumerate()
         .map(|(i, pts)| {
-            let sampled = if pts.len() > cap {
-                let step = (pts.len() as f64 / cap as f64).ceil() as usize;
-                pts.into_iter().step_by(step.max(1)).collect()
-            } else {
-                pts
-            };
+            let sampled = downsample_points(pts, max_points_per_series);
             let label = header_cols
                 .get(i + 1)
                 .cloned()
@@ -179,7 +198,7 @@ pub fn parse_xvg_file(path: &Path, max_points_per_series: usize) -> Result<XvgDa
         .to_string();
     let mut x_label = "Time (ps)".to_string();
     let mut y_label = "Value".to_string();
-    let mut legends: Vec<String> = Vec::new();
+    let mut legends: BTreeMap<usize, String> = BTreeMap::new();
     let mut cols: Vec<Vec<[f64; 2]>> = Vec::new();
 
     for line in raw.lines() {
@@ -189,55 +208,57 @@ pub fn parse_xvg_file(path: &Path, max_points_per_series: usize) -> Result<XvgDa
         }
         if t.starts_with('@') {
             let body = t.trim_start_matches('@').trim();
-            if let Some(val) = extract_quoted(body, "title") {
-                title = val;
-            } else if body.contains("xaxis") && body.contains("label") {
+            if is_grace_directive(body, "title") {
+                if let Some(val) = extract_quoted(body, "title") {
+                    title = val;
+                }
+            } else if is_grace_directive(body, "xaxis") && body.contains("label") {
                 if let Some(val) = extract_quoted(body, "label") {
                     x_label = val;
                 }
-            } else if body.contains("yaxis") && body.contains("label") {
+            } else if is_grace_directive(body, "yaxis") && body.contains("label") {
                 if let Some(val) = extract_quoted(body, "label") {
                     y_label = val;
                 }
-            } else if body.contains("legend") && body.starts_with('s') {
-                if let Some(val) = extract_quoted(body, "legend") {
-                    legends.push(val);
+            } else if let Some((series_idx, val)) = parse_grace_series_legend(body) {
+                if series_idx < MAX_XVG_SERIES {
+                    legends.insert(series_idx, val);
                 }
             }
             continue;
         }
 
-        let nums: Vec<f64> = t
-            .split_whitespace()
-            .filter_map(|s| s.parse::<f64>().ok())
-            .filter(|v| v.is_finite())
-            .collect();
-        if nums.len() >= 2 {
-            let x = nums[0];
-            for (idx, &y) in nums[1..].iter().take(MAX_XVG_SERIES).enumerate() {
-                if cols.len() <= idx {
-                    cols.push(Vec::new());
-                }
-                if cols[idx].len() < MAX_XVG_POINTS_RAW {
-                    cols[idx].push([x, y]);
+        let mut tokens = t.split_whitespace();
+        let Some(x_tok) = tokens.next() else {
+            continue;
+        };
+        let Ok(x) = x_tok.parse::<f64>() else {
+            continue;
+        };
+        if !x.is_finite() {
+            continue;
+        }
+        for (idx, tok) in tokens.take(MAX_XVG_SERIES).enumerate() {
+            if let Ok(y) = tok.parse::<f64>() {
+                if y.is_finite() {
+                    while cols.len() <= idx {
+                        cols.push(Vec::new());
+                    }
+                    if cols[idx].len() < MAX_XVG_POINTS_RAW {
+                        cols[idx].push([x, y]);
+                    }
                 }
             }
         }
     }
 
-    let cap = max_points_per_series.max(100);
     let series = cols
         .into_iter()
         .enumerate()
         .map(|(i, pts)| {
-            let sampled = if pts.len() > cap {
-                let step = (pts.len() as f64 / cap as f64).ceil() as usize;
-                pts.into_iter().step_by(step.max(1)).collect()
-            } else {
-                pts
-            };
+            let sampled = downsample_points(pts, max_points_per_series);
             let label = legends
-                .get(i)
+                .get(&i)
                 .cloned()
                 .unwrap_or_else(|| format!("Series {}", i + 1));
             XvgSeries {
@@ -253,6 +274,29 @@ pub fn parse_xvg_file(path: &Path, max_points_per_series: usize) -> Result<XvgDa
         y_label,
         series,
     })
+}
+
+fn is_grace_directive(body: &str, keyword: &str) -> bool {
+    let Some(rest) = body.strip_prefix(keyword) else {
+        return false;
+    };
+    rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with('"')
+}
+
+fn parse_grace_series_legend(body: &str) -> Option<(usize, String)> {
+    let mut parts = body.split_whitespace();
+    let head = parts.next()?;
+    let idx_str = head.strip_prefix('s')?;
+    if idx_str.is_empty() || !idx_str.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let idx = idx_str.parse::<usize>().ok()?;
+    let next_kw = parts.next()?;
+    if next_kw != "legend" {
+        return None;
+    }
+    let val = extract_quoted(body, "legend")?;
+    Some((idx, val))
 }
 
 fn extract_quoted(line: &str, keyword: &str) -> Option<String> {
