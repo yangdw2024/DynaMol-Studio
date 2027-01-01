@@ -7,6 +7,13 @@ import {
   type ChartPresetId,
   type PrintSizeId,
 } from "../../utils/chartTheme";
+import {
+  buildNormalizedPlotSeries,
+  computeLinearDriftSlope,
+  normalizeSeriesPoints,
+  resolveNormalizedYAxisLabel,
+  type YNormalizationMode,
+} from "./xvgSignalMath";
 
 export interface LoadedXvg {
   fileName: string;
@@ -20,6 +27,7 @@ export interface ZoomedSeriesStat {
   sd: number;
   min: number;
   max: number;
+  slope: number;
   color: string;
 }
 
@@ -40,6 +48,8 @@ export interface BuildXvgChartOptionParams {
   zoomRange: [number, number];
   includeDataZoom: boolean;
   overrides: PublicationChartOverrides;
+  maWindow?: number;
+  normMode?: YNormalizationMode;
 }
 
 export interface OffscreenChartSize {
@@ -69,7 +79,8 @@ export function formatZoomRangeLabel(zoomRange: [number, number]): string {
 export function computeZoomedSeriesStats(
   loaded: readonly LoadedXvg[],
   zoomRange: [number, number],
-  activeColors: readonly string[]
+  activeColors: readonly string[],
+  normMode: YNormalizationMode = "raw"
 ): ZoomedSeriesStat[] {
   const rows: ZoomedSeriesStat[] = [];
   if (activeColors.length === 0) return rows;
@@ -80,7 +91,7 @@ export function computeZoomedSeriesStats(
 
   for (const item of loaded) {
     for (const s of item.data.series) {
-      const pts = s.points;
+      const pts = normMode === "raw" ? s.points : normalizeSeriesPoints(s.points, normMode);
       if (pts.length === 0) continue;
 
       const startIdx = Math.floor((pts.length - 1) * (startPct / 100));
@@ -114,6 +125,7 @@ export function computeZoomedSeriesStats(
         sqDiffSum += d * d;
       }
       const sd = Math.sqrt(sqDiffSum / count);
+      const slope = computeLinearDriftSlope(pts, startIdx, endIdx);
 
       rows.push({
         name: loaded.length > 1 ? `${item.fileName} · ${s.label}` : s.label,
@@ -122,6 +134,7 @@ export function computeZoomedSeriesStats(
         sd,
         min,
         max,
+        slope,
         color: activeColors[colorIdx % activeColors.length],
       });
       colorIdx++;
@@ -145,6 +158,8 @@ export function buildXvgChartOption(
     zoomRange,
     includeDataZoom,
     overrides,
+    maWindow = 0,
+    normMode = "raw",
   } = params;
 
   const preset = CHART_PRESETS[chartPreset];
@@ -160,27 +175,14 @@ export function buildXvgChartOption(
     fontScale,
   } = preset;
 
-  const series: echarts.SeriesOption[] = [];
-  let colorIdx = 0;
-  for (const item of loaded) {
-    for (const s of item.data.series) {
-      const lineColor = activeColors[colorIdx % activeColors.length];
-      series.push({
-        name: loaded.length > 1 ? `${item.fileName} · ${s.label}` : s.label,
-        type: "line",
-        smooth,
-        showSymbol: false,
-        sampling: "lttb",
-        lineStyle: {
-          width: lineWidth,
-          color: lineColor,
-        },
-        itemStyle: { color: lineColor },
-        data: s.points,
-      });
-      colorIdx++;
-    }
-  }
+  const series = buildNormalizedPlotSeries({
+    loaded,
+    activeColors,
+    smooth,
+    lineWidth,
+    maWindow,
+    normMode,
+  });
 
   const first = loaded[0]?.data;
   const axisCommon = {
@@ -279,7 +281,7 @@ export function buildXvgChartOption(
     yAxis: {
       ...axisCommon,
       inverse: reverseY,
-      name: first?.y_label || "Value",
+      name: resolveNormalizedYAxisLabel(first?.y_label, normMode),
       nameGap: 52,
     },
     dataZoom: includeDataZoom

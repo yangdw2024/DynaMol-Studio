@@ -9,6 +9,12 @@ import {
   type PrintSizeId,
 } from "../../utils/chartTheme";
 import type { ZoomedSeriesStat } from "./xvgPlotHelpers";
+import {
+  MOVING_AVERAGE_WINDOWS,
+  Y_NORMALIZATION_OPTIONS,
+  formatSlopeBadge,
+  type YNormalizationMode,
+} from "./xvgSignalMath";
 
 interface XvgStatsStripProps {
   stats: ZoomedSeriesStat[];
@@ -43,6 +49,9 @@ export const XvgStatsStrip: React.FC<XvgStatsStripProps> = ({ stats, rangeLabel 
           <span>
             {st.mean.toFixed(4)} ± {st.sd.toFixed(4)}
           </span>
+          <span style={{ color: "var(--text-muted)" }} title="当前缩放区间线性漂移斜率 (dy/dx)">
+            k={formatSlopeBadge(st.slope)}
+          </span>
         </span>
       ))}
     </div>
@@ -58,10 +67,14 @@ interface XvgControlsDrawerProps {
   smooth: boolean;
   reverseX: boolean;
   reverseY: boolean;
+  maWindow: number;
+  normMode: YNormalizationMode;
   statsCount: number;
   onChangeChartPreset: (value: ChartPresetId) => void;
   onChangePaletteId: (value: PaletteId) => void;
   onChangePrintSizeId: (value: PrintSizeId) => void;
+  onChangeMaWindow: (value: number) => void;
+  onChangeNormMode: (value: YNormalizationMode) => void;
   onToggleOriginBox: () => void;
   onToggleShowGrid: () => void;
   onToggleSmooth: () => void;
@@ -83,10 +96,14 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
   smooth,
   reverseX,
   reverseY,
+  maWindow,
+  normMode,
   statsCount,
   onChangeChartPreset,
   onChangePaletteId,
   onChangePrintSizeId,
+  onChangeMaWindow,
+  onChangeNormMode,
   onToggleOriginBox,
   onToggleShowGrid,
   onToggleSmooth,
@@ -159,6 +176,37 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
               {opt.label}
             </button>
           ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-2.5">
+        <div>
+          <label className="gmx-label">滑动平均叠加 (MA 窗口)</label>
+          <select
+            value={maWindow}
+            onChange={(e) => onChangeMaWindow(Number(e.target.value))}
+            className="gmx-select"
+          >
+            {MOVING_AVERAGE_WINDOWS.map((w) => (
+              <option key={w} value={w}>
+                {w === 0 ? "关闭 (仅原始曲线)" : `${w} 点居中滑动平均`}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="gmx-label">Y 轴归一化 / 相对漂移</label>
+          <select
+            value={normMode}
+            onChange={(e) => onChangeNormMode(e.target.value as YNormalizationMode)}
+            className="gmx-select"
+          >
+            {Y_NORMALIZATION_OPTIONS.map((opt) => (
+              <option key={opt.id} value={opt.id}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 

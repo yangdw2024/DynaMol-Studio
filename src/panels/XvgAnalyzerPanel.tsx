@@ -33,6 +33,7 @@ import {
   XvgControlsDrawer,
   XvgStatsStrip,
 } from "./xvgAnalyzer/XvgStatsAndControls";
+import type { YNormalizationMode } from "./xvgAnalyzer/xvgSignalMath";
 
 interface XvgAnalyzerPanelProps {
   workDir: string;
@@ -64,6 +65,8 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const [showGrid, setShowGrid] = useState(false);
   const [reverseX, setReverseX] = useState(false);
   const [reverseY, setReverseY] = useState(false);
+  const [maWindow, setMaWindow] = useState(0);
+  const [normMode, setNormMode] = useState<YNormalizationMode>("raw");
   const [chartPreset, setChartPreset] = useState<ChartPresetId>("acs_bold");
   const [paletteId, setPaletteId] = useState<PaletteId>("okabe_ito");
   const [printSizeId, setPrintSizeId] = useState<PrintSizeId>("screen_auto");
@@ -124,8 +127,8 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   }, [xvgFiles.join(",")]);
 
   const stats = useMemo(
-    () => computeZoomedSeriesStats(loaded, zoomRange, activeColors),
-    [loaded, zoomRange, activeColors]
+    () => computeZoomedSeriesStats(loaded, zoomRange, activeColors, normMode),
+    [loaded, zoomRange, activeColors, normMode]
   );
 
   useEffect(() => {
@@ -166,13 +169,15 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
       zoomRange,
       includeDataZoom,
       overrides: PUBLICATION_CHART_OVERRIDES,
+      maWindow,
+      normMode,
     });
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     chart.setOption(buildCurrentOption(true), true);
-  }, [loaded, smooth, originBox, showGrid, reverseX, reverseY, chartPreset, paletteId, theme]);
+  }, [loaded, smooth, originBox, showGrid, reverseX, reverseY, maWindow, normMode, chartPreset, paletteId, theme]);
 
   const handleExportPng = () => {
     const chart = chartRef.current;
@@ -346,10 +351,14 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
           smooth={smooth}
           reverseX={reverseX}
           reverseY={reverseY}
+          maWindow={maWindow}
+          normMode={normMode}
           statsCount={stats.length}
           onChangeChartPreset={setChartPreset}
           onChangePaletteId={setPaletteId}
           onChangePrintSizeId={setPrintSizeId}
+          onChangeMaWindow={setMaWindow}
+          onChangeNormMode={setNormMode}
           onToggleOriginBox={() => setOriginBox((v) => !v)}
           onToggleShowGrid={() => setShowGrid((v) => !v)}
           onToggleSmooth={() => setSmooth((v) => !v)}

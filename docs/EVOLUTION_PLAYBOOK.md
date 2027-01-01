@@ -523,6 +523,40 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Release Checkpoint (Pending User Confirmation)**: Local `main` is ahead 19 commits (Campaigns A1–D10 complete); awaiting explicit user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
   - **Campaign D11**: Modularize `src/panels/TerminalJobsPanel.tsx` (448 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
 
+---
+
+## Run #19 — Campaign E1 (v0.7.0 Feature Expansion #1): Scientific 2D Curve Signal Processing, Moving-Average Overlay, Y-Normalization & OLS Drift Analysis in `XvgAnalyzerPanel`
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `21deff4` (`v0.6.0` — released & pushed; user approved shifting autonomous runs to high-value feature expansion on the v0.7.0 track)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - After shipping `v0.6.0`, `XvgAnalyzerPanel` rendered raw XVG/EDR traces with mean/std/min/max over the zoomed window, but lacked core MD convergence-analysis signal tools: centered moving-average (MA) smoothing overlay (to inspect noisy temperature/pressure/RMSD trajectories alongside raw fluctuations), multi-curve Y-axis normalization (`Min-Max [0,1]`, `Z-Score`, `Δ vs t₀`) for comparing heterogeneous physical observables on one canvas, and quantitative equilibrium drift slope (`k = dy/dx`) over the zoomed window.
+- **Implementation Summary**:
+  - Created `src/panels/xvgAnalyzer/xvgSignalMath.ts` (**214 lines**, guard `<= 380`):
+    - Exports `YNormalizationMode` (`"raw" | "minmax" | "zscore" | "delta_t0"`), `Y_NORMALIZATION_OPTIONS`, `MOVING_AVERAGE_WINDOWS` (`[0, 5, 11, 21, 51, 101]`), `normalizeSeriesPoints`, `computeCenteredMovingAverage`, `computeLinearDriftSlope` (OLS `dy/dx` with zero-variance & NaN guards), `formatSlopeBadge`, `resolveNormalizedYAxisLabel`, and `buildNormalizedPlotSeries` (emits dimmed raw trace `opacity: 0.28` + bold `MA-N` overlay when `maWindow > 1`).
+  - Updated `src/panels/xvgAnalyzer/xvgPlotHelpers.ts` (**378 lines**, guard `<= 380`):
+    - Added `slope: number` to `ZoomedSeriesStat` and optional `normMode` to `computeZoomedSeriesStats` (default `"raw"`).
+    - Added optional `maWindow` and `normMode` to `BuildXvgChartOptionParams`; delegated series building to `buildNormalizedPlotSeries` and `yAxis.name` to `resolveNormalizedYAxisLabel`.
+  - Updated `src/panels/xvgAnalyzer/XvgStatsAndControls.tsx` (**275 lines**, guard `<= 380`):
+    - Added `k={formatSlopeBadge(st.slope)}` linear drift badge to `XvgStatsStrip`.
+    - Added **滑动平均叠加 (MA 窗口)** and **Y 轴归一化 / 相对漂移** selectors to `XvgControlsDrawer`.
+  - Updated `src/panels/XvgAnalyzerPanel.tsx` (**376 lines**, guard `<= 380`):
+    - Added `maWindow` and `normMode` state and wired them to `computeZoomedSeriesStats`, `buildXvgChartOption`, `useEffect`, and `XvgControlsDrawer`.
+  - Created `src/panels/xvgAnalyzer/__tests__/xvgSignalMath.test.ts` (**157 lines**, **8 new Vitest tests**) covering centered MA with edge clamping & NaN skipping, `minmax`/`zscore`/`delta_t0` normalization, constant-series zero-variance guard, OLS drift slope, slope badge formatting, Y-axis label resolution, dual-trace MA overlay in `buildXvgChartOption`, and normalized zoomed stats with slope.
+  - Updated `tests/test_architecture_modularity.py` (`test_xvg_analyzer_panel_modularized`) to guard `xvgSignalMath.ts` (`<= 380` lines) and `__tests__/xvgSignalMath.test.ts`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **177/177 passed** (15 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,330 modules, 9.84s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **25/25 passed** (`test_xvg_analyzer_panel_modularized`, `test_manifest_versions_aligned`, `test_gmx_core_production_zero_unwrap` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E2**: Interactive 3D Viewport Geometry Measurement (atom-pair distance/angle/dihedral + PBC unit-cell wireframe toggle + high-res snapshot export) in `src/panels/MoleculeViewport3D.tsx` / `src/panels/viewport3d/`.
+  - **Campaign E3**: Umbrella Sampling / Pull-Code PMF workflow builder & `gmx wham` automation in `AdvancedSamplingTab` (coupled with modularizing `AdvancedSamplingTab.tsx`, 434 lines).
+  - **Campaign E4**: Multi-Job Live Cockpit upgrades (ETA ns/day estimation, walltime alerts, log diff/diagnosis) in `TerminalJobsPanel.tsx` (448 lines).
+
+
 
 
 
