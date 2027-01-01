@@ -334,6 +334,37 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"HardwareTuner production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_structure_tab_modularized(self):
+        tab_path = REPO_ROOT / "src" / "tabs" / "StructureTab.tsx"
+        tab_lines = len(tab_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            tab_lines,
+            240,
+            f"src/tabs/StructureTab.tsx must stay a slim orchestrator (got {tab_lines} lines)",
+        )
+
+        st_dir = REPO_ROOT / "src" / "tabs" / "structure"
+        required = [
+            st_dir / "structureHelpers.ts",
+            st_dir / "StructureToolboxSection.tsx",
+            st_dir / "ItpMergerSection.tsx",
+            st_dir / "TopologyAuditSection.tsx",
+            st_dir / "LogValidationSection.tsx",
+            st_dir / "__tests__" / "structureHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized structure module: {module.name}")
+
+        for module in st_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                220,
+                f"StructureTab production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

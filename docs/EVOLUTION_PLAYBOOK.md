@@ -439,6 +439,35 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Release Checkpoint (Pending User Confirmation)**: Campaign D7 deep-dive is complete (local `main` ahead 16 commits); awaiting user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
   - **Campaign D8**: Modularize `src/tabs/StructureTab.tsx` (573 lines — #1 largest remaining frontend component) with Vitest & architecture guard.
 
+---
+
+## Run #16 — Campaign D8: `StructureTab.tsx` Modularization, Pure Structure/CLI Helpers & Architecture Guard
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `87233cd` (v0.5.0)
+- **Execution Mode**: Direct orchestrator implementation (local `codex` busy on another workspace; serial execution avoids CPU/RAM contention and write conflicts)
+- **Diagnosis**:
+  - `src/tabs/StructureTab.tsx` (**574 lines**) was the single largest remaining frontend component, combining 13 GROMACS/Packmol tool presets, CLI tokenization and workspace path joining, command preview & Packmol stdin loading, directive-safe `.itp` topology merging, pure-Rust topology preflight & net-charge auditing, and `md.log`/`em.log` scientific convergence validation in one monolith.
+- **Implementation Summary**:
+  - Slimmed `src/tabs/StructureTab.tsx` from **574 lines** to **226 lines** (`-60.6%` LOC) while preserving all 3 contract identifiers checked by `tests/test_frontend_themes_and_palettes.py` (`integrateItpIntoTop`, `auditTopologyPreflight`, `tokenizeCliArgs`), re-exporting `joinWorkspacePath` & `tokenizeCliArgs`, and maintaining zero legacy `bg-slate-*` / `uppercase` classes.
+  - Extracted 5 focused production modules under `src/tabs/structure/` (all `<= 165` lines):
+    - `structureHelpers.ts` (143 lines): `ToolPreset`, `STRUCTURE_TOOLS` (13 presets), `joinWorkspacePath`, `tokenizeCliArgs`, `defaultStdinForTool`, `buildStructureCommandSpec`, `formatCommandPreview`, `parseDefinesList`, `resolveGroValidationTarget`, `resolveValidationTone`.
+    - `StructureToolboxSection.tsx` (164 lines): Header with OPV demo seed button & `gmx` path input, 13-tool preset grid, file/arg/stdin controls, live command preview, and Run / 3D Preview / GRO Validation actions.
+    - `ItpMergerSection.tsx` (94 lines): Directive-safe external `.itp` merger form and editor inspection trigger.
+    - `TopologyAuditSection.tsx` (129 lines): Pure-Rust topology preflight, net-charge, directive-order, and counter-ion audit card.
+    - `LogValidationSection.tsx` (61 lines): Scientific log convergence check & color-coded `ValidationResult` banner.
+  - Added 8 Vitest unit tests in `src/tabs/structure/__tests__/structureHelpers.test.ts` (111 lines) covering all 13 tool presets, Windows/POSIX/UNC path joining, quoted/escaped CLI tokenization, interactive tool default stdin, `gmx` and `packmol` command specs & preview formatting, `-D` preprocessor define parsing, GRO target resolution, and status tones.
+  - Added `test_structure_tab_modularized` in `tests/test_architecture_modularity.py` enforcing `StructureTab.tsx <= 240` lines and every production submodule under `src/tabs/structure/` `<= 220` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **157/157 passed** (12 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,322 modules, 16.04s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **23/23 passed** (`test_structure_tab_modularized` & `test_3d_viewport_licorice_labels_and_tauri_bridge_fix` verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue**:
+  - **Release Checkpoint (Pending User Confirmation)**: Local `main` is ahead 17 commits (Campaigns A1–D8 complete); awaiting explicit user confirmation on release version (`v0.6.0` vs `v0.5.1`) before any version bump, `git push`, or GitHub Release.
+  - **Campaign D9**: Modularize `src/tabs/MmpbsaTab.tsx` (516 lines — now the #1 largest remaining frontend component) with Vitest & architecture guard.
+
 
 
 
