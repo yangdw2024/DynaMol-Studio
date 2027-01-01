@@ -428,6 +428,35 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"GmxOmniCommandPanel production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_advanced_sampling_tab_modularized(self):
+        tab_path = REPO_ROOT / "src" / "tabs" / "AdvancedSamplingTab.tsx"
+        tab_lines = len(tab_path.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(
+            tab_lines,
+            230,
+            f"src/tabs/AdvancedSamplingTab.tsx must stay a slim orchestrator (got {tab_lines} lines)",
+        )
+
+        as_dir = REPO_ROOT / "src" / "tabs" / "advancedSampling"
+        required = [
+            as_dir / "umbrellaHelpers.ts",
+            as_dir / "PlumedSamplingSection.tsx",
+            as_dir / "UmbrellaPmfSection.tsx",
+            as_dir / "__tests__" / "umbrellaHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized advancedSampling module: {module.name}")
+
+        for module in as_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                260,
+                f"AdvancedSamplingTab production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

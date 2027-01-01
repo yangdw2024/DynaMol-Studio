@@ -587,6 +587,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E3**: Umbrella Sampling / Pull-Code PMF workflow builder & `gmx wham` automation in `AdvancedSamplingTab` (coupled with modularizing `AdvancedSamplingTab.tsx`, 434 lines).
   - **Campaign E4**: Multi-Job Live Cockpit upgrades (ETA ns/day estimation, walltime alerts, log diff/diagnosis) coupled with modularizing `TerminalJobsPanel.tsx` (448 lines).
 
+---
+
+## Run #21 — Campaign E3 (v0.7.0 Feature Expansion #3): Native GROMACS Umbrella Sampling / Steered MD PMF Workflow Builder, `gmx wham` Automation & `AdvancedSamplingTab` Modularization
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `393a077` (`v0.6.0` + local ahead 2)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `src/tabs/AdvancedSamplingTab.tsx` (**435 lines**) was one of the last two un-modularized frontend tabs over 400 lines, and only supported standard MDP + PLUMED (MetaD/ABF) workflows — lacking native GROMACS Umbrella Sampling / Steered MD (SMD) Pull-Code PMF workflow generation and `gmx wham` automation that work out-of-the-box without compiling a PLUMED patch.
+- **Implementation Summary**:
+  - Slimmed `src/tabs/AdvancedSamplingTab.tsx` from **435 lines** to **222 lines** (`-49.0%` LOC, guard `<= 230`) while preserving full MDP / Annealing / PLUMED MetaD & DRR-ABF capabilities and integrating the new native Pull-Code PMF pipeline.
+  - Extracted 3 focused production modules under `src/tabs/advancedSampling/` (all `<= 250` lines, guard `<= 260`):
+    - `umbrellaHelpers.ts` (**249 lines**): `PullGeometry`, `PullDimSpec`, `WhamUnit`, `UmbrellaConfig`, `DEFAULT_UMBRELLA_CONFIG`, `joinSamplingPath`, `targetFilenameForKind`, `computeUmbrellaWindowCenters` (reversed-bound & 200-window DoS clamping), `buildSmdPullMdp` (`pull_smd.mdp` with `pull-coord1-dim` / `pull-coord1-vec` & newline sanitization), `buildUmbrellaWindowMdp` (`umbrella_window.mdp` with `pull-coord1-rate = 0.0` & aligned multi-group thermostat), `buildWhamManifestFiles` (`tpr-files.dat` + `pullf-files.dat`), and `buildWhamCommandSpec` (`gmx wham` with optional `-nBootstrap`).
+    - `PlumedSamplingSection.tsx` (**219 lines**): Extracted MDP, annealing, PLUMED CV/MetaD/ABF controls, hardware PLUMED patch status badge, and `mdrun -plumed` launcher.
+    - `UmbrellaPmfSection.tsx` (**156 lines**): New Umbrella Sampling / SMD Pull-Code PMF & WHAM section with live window-count badge, pull geometry/dimension/vector/force-constant/rate controls, WHAM unit/bins/bootstrap controls, and one-click SMD MDP / Umbrella MDP / WHAM manifest writer / `gmx wham` runner.
+  - Added 8 Vitest unit tests in `src/tabs/advancedSampling/__tests__/umbrellaHelpers.test.ts` (**122 lines**) covering path joining, filename routing, window center calculation & clamping, SMD/Umbrella MDP generation, newline sanitization, WHAM manifests, and `gmx wham` CommandSpec with/without bootstrap.
+  - Added `test_advanced_sampling_tab_modularized` in `tests/test_architecture_modularity.py` enforcing `AdvancedSamplingTab.tsx <= 230` lines and every production submodule under `src/tabs/advancedSampling/` `<= 260` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **194/194 passed** (17 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,334 modules, 10.20s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **26/26 passed** (**+1 new guard `test_advanced_sampling_tab_modularized`**)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E4**: Multi-Job Live Cockpit upgrades (ETA ns/day estimation, walltime alerts, log search/filter & diff diagnosis) coupled with modularizing `src/panels/TerminalJobsPanel.tsx` (448 lines — the last remaining frontend panel over 400 lines).
+  - **Campaign E5**: Automated Protein-Ligand complex prep & `index.ndx` group builder wizard (ACPYPE/GAFF2/CGenFF `.itp` + `[ atomtypes ]` hoisting + interactive residue/group selection).
+
+
 
 
 
