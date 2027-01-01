@@ -614,6 +614,36 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E4**: Multi-Job Live Cockpit upgrades (ETA ns/day estimation, walltime alerts, log search/filter & diff diagnosis) coupled with modularizing `src/panels/TerminalJobsPanel.tsx` (448 lines — the last remaining frontend panel over 400 lines).
   - **Campaign E5**: Automated Protein-Ligand complex prep & `index.ndx` group builder wizard (ACPYPE/GAFF2/CGenFF `.itp` + `[ atomtypes ]` hoisting + interactive residue/group selection).
 
+---
+
+## Run #22 — Campaign E4 (v0.7.0 Feature Expansion #4): Multi-Job Live Cockpit Upgrades, Duplicate `LiveMonitorPanel` Mount Fix & `TerminalJobsPanel` Modularization
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `4ffa8a3` (`v0.6.0` + local ahead 3)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `src/panels/TerminalJobsPanel.tsx` (**449 lines**) was the last remaining frontend panel over 400 lines.
+  - Code audit uncovered a real production bug at lines 304–324: `subView === "monitor"` rendered `<LiveMonitorPanel />` **twice back-to-back**, causing duplicate telemetry polling and duplicate ECharts instances.
+  - The live terminal lacked real-time keyword search, an errors-only quick filter, live GROMACS `ns/day` / `hour/ns` / ETA telemetry extraction, formatted `hh:mm:ss` elapsed time, and automatic GROMACS failure diagnostics (LINCS/SETTLE blow-up, NaN/Inf/domain decomposition, Fatal error, GPU/RAM OOM, `-maxwarn` warnings).
+- **Implementation Summary**:
+  - Fixed the duplicate `<LiveMonitorPanel />` mount bug in `src/panels/TerminalJobsPanel.tsx` and slimmed the orchestrator from **449 lines** to **234 lines** (`-47.9%` LOC, guard `<= 245`, `<LiveMonitorPanel` mount count strictly `== 1`).
+  - Extracted 3 focused production modules under `src/panels/terminalJobs/` (all `<= 236` lines, guard `<= 250`):
+    - `terminalJobsHelpers.ts` (**236 lines**): `formatElapsedDuration` (`s` / `mm:ss` / `hh:mm:ss`), `isErrorLikeLog`, `filterTerminalLogs` (stream + keyword + errors-only), `extractLiveThroughput` (`Performance:` table & inline `ns/day`, `hour/ns`, `step`, walltime ETA), `summarizeLogDiagnostics` (deduplicated LINCS/NaN/Fatal/OOM/Warning detection with actionable remediation hints), `formatLogsForExport`, and `classifyJobStatusStyle`.
+    - `TerminalToolbar.tsx` (**224 lines**): Sub-view tabs with live diagnostic count badge, running stage/elapsed/step/`ns/day` pill, remote scheduler vs. local stop button, live keyword search input with clear button, `异常 (N)` quick filter, auto-scroll toggle, stream selector, and export/clear controls.
+    - `JobsAndManifestViews.tsx` (**205 lines**): Persistent job history list, upgraded `系统诊断` panel (compute channel, workdir, active job, live throughput/ETA card, and auto-detected GROMACS diagnostic finding cards), and `simulation_manifest.json` audit view.
+  - Added inline diagnostic alert banner at the top of the live terminal when fatal/error signatures appear, with one-click jump to `系统诊断`.
+  - Added 8 Vitest unit tests in `src/panels/terminalJobs/__tests__/terminalJobsHelpers.test.ts` (**141 lines**) covering duration formatting, error-like log detection, multi-criteria filtering, `Performance:` & inline `ns/day`/ETA extraction, diagnostic deduplication, clean-log baseline, export formatting, and status badge styling.
+  - Added `test_terminal_jobs_panel_modularized` in `tests/test_architecture_modularity.py` enforcing `TerminalJobsPanel.tsx <= 245` lines, exact single `<LiveMonitorPanel` mount, required submodules, and every production submodule `<= 250` lines.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **202/202 passed** (18 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,337 modules, 9.73s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (**+1 new guard `test_terminal_jobs_panel_modularized`**)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E5**: Automated Protein-Ligand complex prep & `index.ndx` group builder wizard (ACPYPE/GAFF2/CGenFF `.itp` + `[ atomtypes ]` hoisting + interactive residue/group selection).
+  - **Campaign E6**: Multi-trajectory / multi-system comparative batch analysis in `XvgAnalyzerPanel` & publication-ready multi-panel figure export (SVG/PNG composite layout with unified journal typography).
+
 
 
 

@@ -1,15 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
-import {
-  Activity,
-  Cpu,
-  Download,
-  LineChart,
-  RefreshCw,
-  ShieldCheck,
-  Square,
-  Terminal,
-  Trash2,
-} from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
   CommandSpec,
   ExecutionTarget,
@@ -25,6 +14,17 @@ import {
   readManifest,
   type JobSnapshot,
 } from "../services/tauriBridge";
+import {
+  extractLiveThroughput,
+  filterTerminalLogs,
+  formatLogsForExport,
+  isErrorLikeLog,
+  summarizeLogDiagnostics,
+  type LogStreamFilter,
+  type SubView,
+} from "./terminalJobs/terminalJobsHelpers";
+import { TerminalToolbar } from "./terminalJobs/TerminalToolbar";
+import { JobsAndManifestViews } from "./terminalJobs/JobsAndManifestViews";
 
 interface TerminalJobsPanelProps {
   workDir: string;
@@ -41,8 +41,6 @@ interface TerminalJobsPanelProps {
   onStopActiveJob: () => void;
 }
 
-type SubView = "live" | "monitor" | "jobs" | "diagnostics" | "manifest";
-
 export const TerminalJobsPanel: React.FC<TerminalJobsPanelProps> = ({
   workDir,
   overview = null,
@@ -58,7 +56,9 @@ export const TerminalJobsPanel: React.FC<TerminalJobsPanelProps> = ({
   onStopActiveJob,
 }) => {
   const [subView, setSubView] = useState<SubView>("live");
-  const [logFilter, setLogFilter] = useState<"all" | "stdout" | "stderr" | "system">("all");
+  const [logFilter, setLogFilter] = useState<LogStreamFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [errorsOnly, setErrorsOnly] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const [jobHistory, setJobHistory] = useState<JobSnapshot[]>([]);
   const [manifestText, setManifestText] = useState<string | null>(null);
@@ -83,43 +83,43 @@ export const TerminalJobsPanel: React.FC<TerminalJobsPanelProps> = ({
 
   useEffect(() => {
     if (subView === "manifest") {
-      readManifest(workDir)
-        .then((txt) => setManifestText(txt))
-        .catch(() => setManifestText(null));
+      readManifest(workDir).then(setManifestText).catch(() => setManifestText(null));
     }
   }, [subView, workDir]);
 
   useEffect(() => {
-    if (autoScroll && subView === "live") {
-      endRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
+    if (autoScroll && subView === "live") endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [logs, autoScroll, subView]);
 
   const refreshJobs = async () => {
     try {
-      const list = await listJobs();
-      setJobHistory(list);
+      setJobHistory(await listJobs());
     } catch {
       /* ignore in browser mode */
     }
   };
 
   useEffect(() => {
-    if (subView === "jobs") {
-      refreshJobs();
-    }
+    if (subView === "jobs") refreshJobs();
   }, [subView, activeJob?.status]);
 
-  const filteredLogs = logs.filter((l) =>
-    logFilter === "all" ? true : l.stream === logFilter
+  const filteredLogs = useMemo(
+    () => filterTerminalLogs(logs, logFilter, searchQuery, errorsOnly),
+    [logs, logFilter, searchQuery, errorsOnly]
   );
+  const errorLogCount = useMemo(
+    () => logs.reduce((acc, entry) => acc + (isErrorLikeLog(entry) ? 1 : 0), 0),
+    [logs]
+  );
+  const throughput = useMemo(
+    () => extractLiveThroughput(logs, activeJob?.latest_step ?? null),
+    [logs, activeJob?.latest_step]
+  );
+  const diagnostics = useMemo(() => summarizeLogDiagnostics(logs), [logs]);
 
   const handleExportLogs = () => {
-    const text = logs
-      .map((l) => `[${l.timestamp}] [${l.stream.toUpperCase()}] ${l.text}`)
-      .join("\n");
-    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
+    const text = formatLogsForExport(filteredLogs.length > 0 ? filteredLogs : logs);
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = `gromacs_studio_${Date.now()}.log`;
@@ -127,171 +127,73 @@ export const TerminalJobsPanel: React.FC<TerminalJobsPanelProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleLoadJobLogs = async (jobId: string) => {
+    const entries = await getJobLogsSince(jobId, 0);
+    entries.forEach((e) => onAppendLog(e.stream, `[${jobId.slice(0, 6)}] ${e.text}`));
+    setSubView("live");
+  };
+
+  const handleCancelJob = (jobId: string) => {
+    cancelJob(jobId).then(refreshJobs).catch(() => {});
+  };
+
+  const criticalCount = diagnostics.fatalCount + diagnostics.errorCount;
+
   return (
     <div
       className="h-full w-full flex flex-col overflow-hidden"
-      style={{
-        backgroundColor: "var(--bg-panel)",
-        color: "var(--text-primary)",
-        containerType: "inline-size",
-      }}
+      style={{ backgroundColor: "var(--bg-panel)", color: "var(--text-primary)", containerType: "inline-size" }}
     >
-      {/* Toolbar */}
-      <div
-        className="px-3 py-1.5 flex items-center justify-between gap-2 overflow-x-auto shrink-0"
-        style={{
-          borderBottom: "1px solid var(--border-subtle)",
-          backgroundColor: "var(--bg-subtle)",
-        }}
-      >
-        <div className="flex items-center gap-1 shrink-0">
-          {(
-            [
-              { id: "live", label: "实时终端", icon: Terminal },
-              { id: "monitor", label: "实时监控", icon: LineChart },
-              { id: "jobs", label: `作业中心 (${jobHistory.length})`, icon: Activity },
-              { id: "diagnostics", label: "系统诊断", icon: Cpu },
-              { id: "manifest", label: "审计清单", icon: ShieldCheck },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = subView === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubView(t.id)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11.5px] font-medium whitespace-nowrap transition"
-                style={{
-                  backgroundColor: active ? "var(--bg-active)" : "transparent",
-                  color: active ? "var(--accent)" : "var(--text-secondary)",
-                }}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      <TerminalToolbar
+        subView={subView}
+        onSelectSubView={setSubView}
+        jobCount={jobHistory.length}
+        diagnosticCount={criticalCount}
+        isRunning={isRunning}
+        activeJob={activeJob}
+        elapsedSec={elapsedSec}
+        throughput={throughput}
+        target={target}
+        logFilter={logFilter}
+        onLogFilterChange={setLogFilter}
+        searchQuery={searchQuery}
+        onSearchQueryChange={setSearchQuery}
+        errorsOnly={errorsOnly}
+        onToggleErrorsOnly={() => setErrorsOnly((v) => !v)}
+        errorLogCount={errorLogCount}
+        autoScroll={autoScroll}
+        onToggleAutoScroll={() => setAutoScroll((v) => !v)}
+        onStopActiveJob={onStopActiveJob}
+        onRefreshJobs={refreshJobs}
+        onExportLogs={handleExportLogs}
+        onClearLogs={onClearLogs}
+      />
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          {isRunning && (
-            <>
-              <span
-                className="text-[11px] font-mono px-2 py-0.5 rounded whitespace-nowrap"
-                style={{
-                  backgroundColor: "var(--accent-soft)",
-                  color: "var(--accent)",
-                }}
-              >
-                阶段 {activeJob?.stage ?? 1}/{activeJob?.steps.length ?? 1} · {elapsedSec}s
-                {activeJob?.latest_step != null ? ` · step=${activeJob.latest_step}` : ""}
-              </span>
-              <button
-                type="button"
-                onClick={onStopActiveJob}
-                className="gmx-btn gmx-btn-sm"
-                style={{
-                  backgroundColor: "var(--danger-soft)",
-                  borderColor: "var(--danger)",
-                  color: "var(--danger)",
-                }}
-                title={
-                  target.type === "LinuxSsh" && target.scheduler && target.scheduler !== "direct"
-                    ? `调用远端 ${target.scheduler} 取消命令 (scancel/qdel)`
-                    : target.type !== "Local"
-                    ? "终止本地 WSL/SSH 代理进程后仍需核查远端脱离会话子进程"
-                    : "终止当前本地作业"
-                }
-              >
-                <Square className="w-3 h-3 fill-current" />
-                {target.type === "LinuxSsh" && target.scheduler && target.scheduler !== "direct"
-                  ? "取消队列作业"
-                  : "停止运行"}
-              </button>
-            </>
-          )}
-          {subView === "live" && (
-            <>
-              <button
-                type="button"
-                onClick={() => setAutoScroll((v) => !v)}
-                className="gmx-btn gmx-btn-sm"
-                style={
-                  autoScroll
-                    ? {
-                        borderColor: "var(--accent-border)",
-                        color: "var(--accent)",
-                      }
-                    : undefined
-                }
-              >
-                滚屏: {autoScroll ? "开" : "关"}
-              </button>
-              <select
-                value={logFilter}
-                onChange={(e) => setLogFilter(e.target.value as any)}
-                className="gmx-select h-[27px] w-auto text-[11px] py-0"
-              >
-                <option value="all">全部日志</option>
-                <option value="stdout">STDOUT</option>
-                <option value="stderr">STDERR</option>
-                <option value="system">SYSTEM</option>
-              </select>
-            </>
-          )}
-          {subView === "jobs" && (
-            <button
-              type="button"
-              onClick={refreshJobs}
-              className="gmx-btn gmx-btn-sm"
-            >
-              <RefreshCw className="w-3 h-3" />
-              刷新
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleExportLogs}
-            className="gmx-btn gmx-btn-sm"
-          >
-            <Download className="w-3 h-3" />
-            导出
-          </button>
-          <button
-            type="button"
-            onClick={onClearLogs}
-            className="gmx-btn gmx-btn-sm"
-          >
-            <Trash2 className="w-3 h-3" />
-            清空
-          </button>
-        </div>
-      </div>
-
-      {/* Body */}
       <div
         className="flex-1 overflow-y-auto px-3.5 py-2 font-mono text-[11.5px] leading-relaxed"
         style={{ backgroundColor: "var(--bg-code)" }}
       >
         {subView === "live" && (
           <div className="space-y-0.5">
+            {criticalCount > 0 && diagnostics.findings[0] && (
+              <div
+                className="mb-2 px-2.5 py-1.5 rounded-md flex items-center justify-between gap-2 text-[11px]"
+                style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)", border: "1px solid var(--border-subtle)" }}
+              >
+                <span className="truncate">
+                  检测到 {diagnostics.findings[0].category}：{diagnostics.findings[0].suggestion}
+                </span>
+                <button type="button" onClick={() => setSubView("diagnostics")} className="gmx-btn gmx-btn-sm shrink-0">
+                  查看诊断 ({diagnostics.findings.length})
+                </button>
+              </div>
+            )}
             {filteredLogs.map((l) => (
               <div
                 key={l.id}
-                style={{
-                  color:
-                    l.stream === "stderr"
-                      ? "var(--danger)"
-                      : l.stream === "system"
-                      ? "var(--accent)"
-                      : "var(--text-primary)",
-                }}
+                style={{ color: l.stream === "stderr" ? "var(--danger)" : l.stream === "system" ? "var(--accent)" : "var(--text-primary)" }}
               >
-                <span
-                  className="mr-2 select-none"
-                  style={{ color: "var(--text-muted)" }}
-                >
+                <span className="mr-2 select-none" style={{ color: "var(--text-muted)" }}>
                   [{l.timestamp}]
                 </span>
                 <span className="select-text break-all">{l.text}</span>
@@ -312,135 +214,19 @@ export const TerminalJobsPanel: React.FC<TerminalJobsPanelProps> = ({
           />
         )}
 
-        {subView === "monitor" && (
-          <LiveMonitorPanel
+        {(subView === "jobs" || subView === "diagnostics" || subView === "manifest") && (
+          <JobsAndManifestViews
+            subView={subView}
             workDir={workDir}
-            overview={overview}
-            target={target}
-            theme={theme}
-            onExecuteCommands={onExecuteCommands}
-            onAppendLog={onAppendLog}
+            targetBadge={targetBadge}
+            activeJob={activeJob}
+            jobHistory={jobHistory}
+            manifestText={manifestText}
+            throughput={throughput}
+            diagnostics={diagnostics}
+            onLoadJobLogs={handleLoadJobLogs}
+            onCancelJob={handleCancelJob}
           />
-        )}
-
-        {subView === "jobs" && (
-          <div className="space-y-2 py-1">
-            {jobHistory.length === 0 ? (
-              <div style={{ color: "var(--text-muted)" }}>
-                暂无持久化作业记录（在桌面端运行 GROMACS 作业后将自动落盘并在此展示）
-              </div>
-            ) : (
-              jobHistory.map((j) => (
-                <div
-                  key={j.id}
-                  className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg"
-                  style={{
-                    backgroundColor: "var(--bg-panel)",
-                    border: "1px solid var(--border-subtle)",
-                  }}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className="px-2 py-0.5 rounded text-[10px] font-semibold shrink-0"
-                      style={{
-                        backgroundColor:
-                          j.status === "succeeded"
-                            ? "var(--ok-soft)"
-                            : j.status === "running"
-                            ? "var(--accent-soft)"
-                            : "var(--danger-soft)",
-                        color:
-                          j.status === "succeeded"
-                            ? "var(--ok)"
-                            : j.status === "running"
-                            ? "var(--accent)"
-                            : "var(--danger)",
-                      }}
-                    >
-                      {j.status}
-                    </span>
-                    <span
-                      className="truncate font-medium"
-                      style={{ color: "var(--text-primary)" }}
-                    >
-                      {j.steps.join(" → ") || j.id}
-                    </span>
-                    {j.latest_step !== null && (
-                      <span style={{ color: "var(--accent)" }} className="shrink-0">
-                        step={j.latest_step}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const entries = await getJobLogsSince(j.id, 0);
-                        entries.forEach((e) =>
-                          onAppendLog(e.stream, `[${j.id.slice(0, 6)}] ${e.text}`)
-                        );
-                        setSubView("live");
-                      }}
-                      className="gmx-btn gmx-btn-sm"
-                    >
-                      加载日志
-                    </button>
-                    {j.status === "running" && (
-                      <button
-                        type="button"
-                        onClick={() => cancelJob(j.id).then(refreshJobs).catch(() => {})}
-                        className="gmx-btn gmx-btn-sm"
-                        style={{ color: "var(--danger)" }}
-                      >
-                        终止
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        )}
-
-        {subView === "diagnostics" && (
-          <div className="space-y-1.5 py-1" style={{ color: "var(--text-primary)" }}>
-            <div>计算通道：{targetBadge}</div>
-            <div>当前工作目录：{activeJob?.work_dir ?? workDir}</div>
-            <div>
-              当前作业：
-              {activeJob
-                ? `${activeJob.id} · ${activeJob.status} · step=${activeJob.latest_step ?? "—"} · exit=${activeJob.exit_code ?? "—"}`
-                : "空闲"}
-            </div>
-          </div>
-        )}
-
-        {subView === "manifest" && (
-          <div className="space-y-2 py-1" style={{ color: "var(--text-primary)" }}>
-            <div className="font-semibold" style={{ color: "var(--ok)" }}>
-              科研安全防线与 -maxwarn 审计记录 (simulation_manifest.json)
-            </div>
-            <div>• 默认规则：-maxwarn 0（零告警容忍）</div>
-            <div>• 审计文件路径：{workDir}/simulation_manifest.json</div>
-            <div style={{ color: "var(--text-muted)" }}>
-              概念区分：<strong>回滚（Rollback）</strong>恢复覆盖前自动保存的 <code>.bak</code> 备份；<strong>复用（Reuse）</strong>直接加载目录内已有 <code>.xvg / .gro</code> 产物避免重复计算。
-            </div>
-            {manifestText ? (
-              <pre
-                className="p-2.5 rounded-lg overflow-auto max-h-40 text-[11px] whitespace-pre-wrap"
-                style={{
-                  backgroundColor: "var(--bg-panel)",
-                  border: "1px solid var(--border-subtle)",
-                }}
-              >
-                {manifestText}
-              </pre>
-            ) : (
-              <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                当前工作目录暂无 <code>simulation_manifest.json</code> 放行记录（默认严格遵循 -maxwarn 0）。
-              </div>
-            )}
-          </div>
         )}
       </div>
     </div>

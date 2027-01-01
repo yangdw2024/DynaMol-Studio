@@ -457,6 +457,41 @@ class ArchitectureModularityTests(unittest.TestCase):
                 f"AdvancedSamplingTab production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
             )
 
+    def test_terminal_jobs_panel_modularized(self):
+        panel_path = REPO_ROOT / "src" / "panels" / "TerminalJobsPanel.tsx"
+        panel_text = panel_path.read_text(encoding="utf-8")
+        panel_lines = len(panel_text.splitlines())
+        self.assertLessEqual(
+            panel_lines,
+            245,
+            f"src/panels/TerminalJobsPanel.tsx must stay a slim orchestrator (got {panel_lines} lines)",
+        )
+        self.assertEqual(
+            panel_text.count("<LiveMonitorPanel"),
+            1,
+            "TerminalJobsPanel.tsx must mount LiveMonitorPanel exactly once (no duplicate telemetry mount)",
+        )
+
+        tj_dir = REPO_ROOT / "src" / "panels" / "terminalJobs"
+        required = [
+            tj_dir / "terminalJobsHelpers.ts",
+            tj_dir / "TerminalToolbar.tsx",
+            tj_dir / "JobsAndManifestViews.tsx",
+            tj_dir / "__tests__" / "terminalJobsHelpers.test.ts",
+        ]
+        for module in required:
+            self.assertTrue(module.is_file(), f"Missing modularized terminalJobs module: {module.name}")
+
+        for module in tj_dir.rglob("*.ts*"):
+            if "__tests__" in module.parts:
+                continue
+            cnt = len(module.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(
+                cnt,
+                250,
+                f"TerminalJobsPanel production module too large: {module.relative_to(REPO_ROOT)} ({cnt} lines)",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
