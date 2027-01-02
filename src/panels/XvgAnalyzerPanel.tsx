@@ -16,6 +16,7 @@ import {
 import { XvgToolbar } from "./xvgAnalyzer/XvgToolbar";
 import { XvgControlsDrawer, XvgStatsStrip } from "./xvgAnalyzer/XvgStatsAndControls";
 import { XvgContactOccupancyBar } from "./xvgAnalyzer/XvgContactOccupancyBar";
+import { XvgFelModalCard } from "./xvgAnalyzer/XvgFelModalCard";
 import type { YNormalizationMode } from "./xvgAnalyzer/xvgSignalMath";
 import { buildEnsembleCsv, buildEnsembleEnvelopeSeries } from "./xvgAnalyzer/xvgEnsembleMath";
 import {
@@ -56,6 +57,7 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const [normMode, setNormMode] = useState<YNormalizationMode>("raw");
   const [showEnsemble, setShowEnsemble] = useState(false);
   const [showContactBar, setShowContactBar] = useState(false);
+  const [showFel, setShowFel] = useState(false);
   const [contactMode, setContactMode] = useState<ContactMode>("count_ge");
   const [contactThreshold, setContactThreshold] = useState<number>(1);
   const [chartPreset, setChartPreset] = useState<ChartPresetId>("acs_bold");
@@ -329,6 +331,14 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
           onClose={() => setShowContactBar(false)}
         />
       )}
+      {showFel && (
+        <XvgFelModalCard
+          loaded={loaded}
+          onExportCsv={(csv, fname) => { triggerTextDownload(fname, csv, "text/csv;charset=utf-8"); onLog("system", `已导出 2D FEL 自由能矩阵 CSV (${fname})`); }}
+          onCopyShamCmd={(cmd) => { void navigator.clipboard?.writeText(cmd); onLog("system", "已复制 gmx sham 参考命令"); }}
+          onClose={() => setShowFel(false)}
+        />
+      )}
 
       {/* Full-Bleed ECharts Canvas (right-click opens FloatingPlotCard) */}
       <div
@@ -345,10 +355,10 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
           chartPreset={chartPreset} paletteId={paletteId} printSizeId={printSizeId}
           originBox={originBox} showGrid={showGrid} smooth={smooth} reverseX={reverseX} reverseY={reverseY}
           maWindow={maWindow} normMode={normMode} showEnsemble={showEnsemble} canShowEnsemble={canShowEnsemble}
-          showContactBar={showContactBar} statsCount={stats.length}
+          showContactBar={showContactBar} showFel={showFel} statsCount={stats.length}
           onChangeChartPreset={setChartPreset} onChangePaletteId={setPaletteId} onChangePrintSizeId={setPrintSizeId}
           onChangeMaWindow={setMaWindow} onChangeNormMode={setNormMode}
-          onToggleEnsemble={() => setShowEnsemble((v) => !v)} onToggleContactBar={handleToggleContactBar}
+          onToggleEnsemble={() => setShowEnsemble((v) => !v)} onToggleContactBar={handleToggleContactBar} onToggleFel={() => setShowFel((v) => !v)}
           onExportEnsembleCsv={handleExportEnsembleCsv} onToggleOriginBox={() => setOriginBox((v) => !v)}
           onToggleShowGrid={() => setShowGrid((v) => !v)} onToggleSmooth={() => setSmooth((v) => !v)}
           onToggleReverseX={() => setReverseX((v) => !v)} onToggleReverseY={() => setReverseY((v) => !v)}

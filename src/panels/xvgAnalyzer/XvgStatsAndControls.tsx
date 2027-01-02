@@ -93,6 +93,7 @@ interface XvgControlsDrawerProps {
   showEnsemble: boolean;
   canShowEnsemble: boolean;
   showContactBar: boolean;
+  showFel: boolean;
   statsCount: number;
   onChangeChartPreset: (value: ChartPresetId) => void;
   onChangePaletteId: (value: PaletteId) => void;
@@ -101,6 +102,7 @@ interface XvgControlsDrawerProps {
   onChangeNormMode: (value: YNormalizationMode) => void;
   onToggleEnsemble: () => void;
   onToggleContactBar: () => void;
+  onToggleFel: () => void;
   onExportEnsembleCsv: () => void;
   onToggleOriginBox: () => void;
   onToggleShowGrid: () => void;
@@ -128,6 +130,7 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
   showEnsemble,
   canShowEnsemble,
   showContactBar,
+  showFel,
   statsCount,
   onChangeChartPreset,
   onChangePaletteId,
@@ -136,6 +139,7 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
   onChangeNormMode,
   onToggleEnsemble,
   onToggleContactBar,
+  onToggleFel,
   onExportEnsembleCsv,
   onToggleOriginBox,
   onToggleShowGrid,
@@ -275,6 +279,19 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
           title="分析 hbnum.xvg / mindist.xvg 的氢键与盐桥占有率、连续寿命与切换次数"
         >
           氢键 / 盐桥占有率分析
+        </button>
+        <button
+          type="button"
+          onClick={onToggleFel}
+          className="gmx-btn gmx-btn-sm"
+          style={
+            showFel
+              ? { borderColor: "var(--accent)", color: "var(--accent)", backgroundColor: "var(--accent-soft)" }
+              : undefined
+          }
+          title="基于任意两条集合变量曲线构建 2D 玻尔兹曼自由能面 (FEL) 并定位极小值构象帧"
+        >
+          2D 自由能面 (FEL)
         </button>
       </div>
 

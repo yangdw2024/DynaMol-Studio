@@ -839,6 +839,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
   - **Campaign E13**: Free Energy Landscape (2D FEL / PCA-RMSD-Rg Boltzman Projection & Minima Finder) in `XvgAnalyzerPanel`.
 
+---
+
+## Run #30 — Campaign E13: Interactive 2D Free Energy Landscape (FEL / Boltzmann $\Delta G = -RT \ln(P/P_{\max})$) Heatmap, Energy Minima Basin Finder & CSV/`gmx sham` Export in `XvgAnalyzerPanel`
+- **Date**: 2027-01-02
+- **Baseline HEAD**: `e0c99b7` (v0.6.0, local `main` ahead 11)
+- **Execution Mode**: Direct orchestrator implementation (serial execution; zero background write conflicts)
+- **Diagnosis**:
+  - Constructing publication-grade 2D Free Energy Landscapes (FEL) from collective variables such as `rmsd.xvg` + `gyrate.xvg` or `PC1` + `PC2` (`gmx anaeig`) typically requires external `gmx sham` + `xpm2txt.py` scripts and manual frame lookup for global energy minima. `XvgAnalyzerPanel` lacked native 2D Boltzmann FEL projection, local minima basin ranking, nearest-frame lookup, and FEL matrix export.
+- **Implementation Summary**:
+  - Created `src/panels/xvgAnalyzer/xvgFelMath.ts` (pure TypeScript, zero React/ECharts imports, iterative bounds with zero `Math.min(...` / `Math.max(...`):
+    - `listFelSeriesOptions`: flattens all loaded XVG/EDR/CSV curves into selectable collective variables.
+    - `alignCollectiveVariables`: pairs two 1D CV trajectories directly on matching grids or via binary-search linear interpolation on staggered grids.
+    - `computeFreeEnergyLandscape`: computes 2D histograms (`6..48` bins), exact Boltzmann $\Delta G = -RT \ln(P / P_{\max})$ in `kJ/mol` ($R = 8.314462618\times 10^{-3}$) or `kcal/mol` ($R = 1.987204259\times 10^{-3}$), 8-neighbor local energy minima basin ranking, population %, and nearest trajectory frame timestamp `nearestTime` per basin.
+    - `buildFelMatrixCsv` & `buildGmxShamCommand`: exports populated grid cells as RFC-4180 CSV and generates sanitized `gmx sham -f ... -ls gibbs.xpm -notime -temp ... -ngrid ...` commands.
+  - Created `src/panels/xvgAnalyzer/XvgFelModalCard.tsx` with CV1/CV2 selectors, temperature `T(K)`, `16×16`/`24×24`/`32×32` grid resolution, `kJ/mol`/`kcal/mol` unit toggle, live ECharts 2D heatmap with scientific color scale, Top-3 energy minima basin list (displaying exact `CV1`, `CV2`, `ΔG`, `population%`, and nearest frame `t`), and one-click `复制 gmx sham` / `导出 FEL CSV`.
+  - Wired `2D 自由能面 (FEL)` toggle into `src/panels/xvgAnalyzer/XvgStatsAndControls.tsx` and mounted `<XvgFelModalCard />` inside `src/panels/XvgAnalyzerPanel.tsx` (372 lines, strictly `<= 380`).
+  - Added 7 Vitest unit tests in `src/panels/xvgAnalyzer/__tests__/xvgFelMath.test.ts` and extended `test_xvg_analyzer_panel_modularized` in `tests/test_architecture_modularity.py`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **259/259 passed** (26 test files, **+7 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,352 modules, 7.30s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_xvg_analyzer_panel_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
+  - **Campaign E14**: Interactive Trajectory Frame Bookmarks & Snapshot Gallery Export in `MoleculeViewport3D`.
+
 
 
 
