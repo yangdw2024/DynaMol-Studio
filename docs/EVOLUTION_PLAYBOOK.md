@@ -671,6 +671,35 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E6**: Multi-trajectory / multi-system comparative batch analysis in `XvgAnalyzerPanel` (multi-file overlay alignment, delta-curve / replicate mean ± SD envelope, and publication-ready SVG/PNG export).
   - **Campaign E7**: End-to-end GROMACS Free-Energy Perturbation (FEP / Alchemical `lambda`-window) MDP & `gmx bar` workflow builder in `AdvancedSamplingTab`.
 
+---
+
+## Run #24 — Campaign E6 (v0.7.0 Feature Expansion #6): Replicate Ensemble Mean ± 1σ Envelope, Linear X-Grid Alignment & Ensemble CSV Export in `XvgAnalyzerPanel`
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `3f6d163` (`v0.6.0` + local ahead 5)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `XvgAnalyzerPanel` supported multi-file curve overlay, centered moving-average smoothing, 4 Y-axis normalization modes, and single-curve OLS drift (`xvgSignalMath.ts`), but lacked replicate-level statistical aggregation when comparing `N >= 2` parallel MD trajectories (`rep1/rmsd.xvg`, `rep2/rmsd.xvg`, `rep3/rmsd.xvg`) that may have differing output cadences or slightly staggered X grids.
+- **Implementation Summary**:
+  - Created `src/panels/xvgAnalyzer/xvgEnsembleMath.ts` (**226 lines**):
+    - `interpolateLinearOnGrid` & `computeEnsembleEnvelope`: aligns `N >= 2` replicate series onto their exact overlapping X domain (`[max(x_start), min(x_end)]`), linearly interpolates each replicate, computes sample mean & unbiased sample SD (`N - 1` Bessel correction) at every grid point, and summarizes global mean, mean SD, max SD, and aligned point count.
+    - `buildEnsembleEnvelopeSeries`: emits 3 publication-ready ECharts overlay series (`Ensemble Mean (N=...)` solid bold line + `+1σ` / `-1σ` dashed envelope bounds) that compose cleanly with the active `normMode` and `maWindow`.
+    - `buildEnsembleCsv`: exports aligned `X, Mean, SD, Mean+1SD, Mean-1SD` tabular CSV for downstream publication plotting (Origin / Prism / matplotlib).
+  - Wired ensemble controls and summary telemetry across `src/panels/xvgAnalyzer/xvgPlotHelpers.ts` (**356 lines**), `src/panels/xvgAnalyzer/XvgStatsAndControls.tsx` (**326 lines**), and `src/panels/XvgAnalyzerPanel.tsx` (**368 lines**, within `<= 380` guard):
+    - Added `平行重复 Mean ± 1σ` toggle & `导出 Ensemble CSV` action in `XvgControlsDrawer` (auto-enabled when `>= 2` curves are loaded).
+    - Added live `Ensemble (N=...)` badge in `XvgStatsStrip` displaying global mean ± mean SD and aligned point count.
+  - Added 6 Vitest unit tests in `src/panels/xvgAnalyzer/__tests__/xvgEnsembleMath.test.ts` (**118 lines**) covering staggered X-grid interpolation, non-overlapping domains, exact Bessel SD math, 3-series ECharts envelope emission, and CSV formatting.
+  - Extended `test_xvg_analyzer_panel_modularized` in `tests/test_architecture_modularity.py` to enforce the presence and `<= 380`-line bound of `xvgEnsembleMath.ts` and `xvgEnsembleMath.test.ts`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **216/216 passed** (20 test files, **+6 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,340 modules, 10.13s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_xvg_analyzer_panel_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E7**: End-to-end GROMACS Free-Energy Perturbation (FEP / Alchemical `lambda`-window) MDP & `gmx bar` workflow builder in `AdvancedSamplingTab`.
+  - **Campaign E8**: Multi-trajectory 3D RMSD/RMSF per-residue B-factor coloring & trajectory comparison overlay in `MoleculeViewport3D`.
+
 
 
 

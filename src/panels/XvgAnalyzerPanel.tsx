@@ -4,36 +4,19 @@ import type { ThemeMode, WorkspaceOverview } from "../types/gromacs";
 import { parseXvg, pickFile } from "../services/tauriBridge";
 import { FloatingPlotCard } from "../components/FloatingPlotCard";
 import {
-  CHART_PRESETS,
-  SCIENTIFIC_PALETTES,
-  buildEcofigStyleJson,
-  buildStatsCsv,
-  buildStatsLatexTable,
-  buildStatsWordThreeLineHtml,
-  parseEcofigStyleJson,
-  triggerTextDownload,
-  type ChartPresetId,
-  type PaletteId,
-  type PrintSizeId,
+  CHART_PRESETS, SCIENTIFIC_PALETTES, buildEcofigStyleJson, buildStatsCsv,
+  buildStatsLatexTable, buildStatsWordThreeLineHtml, parseEcofigStyleJson, triggerTextDownload,
+  type ChartPresetId, type PaletteId, type PrintSizeId,
 } from "../utils/chartTheme";
 import {
-  TRANSPARENT_CHECKERBOARD_STYLE,
-  buildXvgChartOption,
-  computeZoomedSeriesStats,
-  formatZoomRangeLabel,
-  joinPath,
-  pickJsonFileText,
-  resolveOffscreenChartSize,
-  triggerDataUrlDownload,
-  withOffscreenChartContainer,
-  type LoadedXvg,
+  TRANSPARENT_CHECKERBOARD_STYLE, buildXvgChartOption, computeZoomedSeriesStats,
+  formatZoomRangeLabel, joinPath, pickJsonFileText, resolveOffscreenChartSize,
+  triggerDataUrlDownload, withOffscreenChartContainer, type LoadedXvg,
 } from "./xvgAnalyzer/xvgPlotHelpers";
 import { XvgToolbar } from "./xvgAnalyzer/XvgToolbar";
-import {
-  XvgControlsDrawer,
-  XvgStatsStrip,
-} from "./xvgAnalyzer/XvgStatsAndControls";
+import { XvgControlsDrawer, XvgStatsStrip } from "./xvgAnalyzer/XvgStatsAndControls";
 import type { YNormalizationMode } from "./xvgAnalyzer/xvgSignalMath";
+import { buildEnsembleCsv, buildEnsembleEnvelopeSeries } from "./xvgAnalyzer/xvgEnsembleMath";
 
 interface XvgAnalyzerPanelProps {
   workDir: string;
@@ -67,6 +50,7 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const [reverseY, setReverseY] = useState(false);
   const [maWindow, setMaWindow] = useState(0);
   const [normMode, setNormMode] = useState<YNormalizationMode>("raw");
+  const [showEnsemble, setShowEnsemble] = useState(false);
   const [chartPreset, setChartPreset] = useState<ChartPresetId>("acs_bold");
   const [paletteId, setPaletteId] = useState<PaletteId>("okabe_ito");
   const [printSizeId, setPrintSizeId] = useState<PrintSizeId>("screen_auto");
@@ -131,6 +115,12 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
     [loaded, zoomRange, activeColors, normMode]
   );
 
+  const ensembleSummary = useMemo(
+    () => buildEnsembleEnvelopeSeries({ loaded, normMode, smooth, lineWidth: preset.lineWidth }).summary,
+    [loaded, normMode, smooth, preset.lineWidth]
+  );
+  const canShowEnsemble = ensembleSummary.gridPoints >= 2;
+
   useEffect(() => {
     const el = chartDivRef.current;
     if (!el) return;
@@ -158,26 +148,15 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
 
   const buildCurrentOption = (includeDataZoom: boolean) =>
     buildXvgChartOption({
-      loaded,
-      chartPreset,
-      activeColors,
-      smooth,
-      originBox,
-      showGrid,
-      reverseX,
-      reverseY,
-      zoomRange,
-      includeDataZoom,
-      overrides: PUBLICATION_CHART_OVERRIDES,
-      maWindow,
-      normMode,
+      loaded, chartPreset, activeColors, smooth, originBox, showGrid, reverseX, reverseY,
+      zoomRange, includeDataZoom, overrides: PUBLICATION_CHART_OVERRIDES, maWindow, normMode, showEnsemble,
     });
 
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     chart.setOption(buildCurrentOption(true), true);
-  }, [loaded, smooth, originBox, showGrid, reverseX, reverseY, maWindow, normMode, chartPreset, paletteId, theme]);
+  }, [loaded, smooth, originBox, showGrid, reverseX, reverseY, maWindow, normMode, showEnsemble, chartPreset, paletteId, theme]);
 
   const handleExportPng = () => {
     const chart = chartRef.current;
@@ -294,6 +273,11 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
     triggerTextDownload(`gromacs_stats_${Date.now()}.doc`, buildStatsWordThreeLineHtml(stats, rangeLabel), "application/msword;charset=utf-8");
     onLog("system", "已导出 Word 三线表 (.doc)");
   };
+  const handleExportEnsembleCsv = () => {
+    if (!canShowEnsemble) return;
+    triggerTextDownload(`gromacs_ensemble_${Date.now()}.csv`, buildEnsembleCsv(ensembleSummary), "text/csv;charset=utf-8");
+    onLog("system", `已导出平行重复 Ensemble Mean ± SD CSV (N=${ensembleSummary.replicateCount})`);
+  };
 
   return (
     <div className="gmx-panel flex flex-col overflow-hidden">
@@ -315,7 +299,11 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         onExportPng={handleExportPng}
       />
 
-      <XvgStatsStrip stats={stats} rangeLabel={rangeLabel} />
+      <XvgStatsStrip
+        stats={stats}
+        rangeLabel={rangeLabel}
+        ensembleSummary={showEnsemble ? ensembleSummary : null}
+      />
 
       {/* Full-Bleed ECharts Canvas (right-click opens FloatingPlotCard) */}
       <div
@@ -353,12 +341,16 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
           reverseY={reverseY}
           maWindow={maWindow}
           normMode={normMode}
+          showEnsemble={showEnsemble}
+          canShowEnsemble={canShowEnsemble}
           statsCount={stats.length}
           onChangeChartPreset={setChartPreset}
           onChangePaletteId={setPaletteId}
           onChangePrintSizeId={setPrintSizeId}
           onChangeMaWindow={setMaWindow}
           onChangeNormMode={setNormMode}
+          onToggleEnsemble={() => setShowEnsemble((v) => !v)}
+          onExportEnsembleCsv={handleExportEnsembleCsv}
           onToggleOriginBox={() => setOriginBox((v) => !v)}
           onToggleShowGrid={() => setShowGrid((v) => !v)}
           onToggleSmooth={() => setSmooth((v) => !v)}

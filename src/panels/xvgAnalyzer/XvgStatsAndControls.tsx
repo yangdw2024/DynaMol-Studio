@@ -9,6 +9,7 @@ import {
   type PrintSizeId,
 } from "../../utils/chartTheme";
 import type { ZoomedSeriesStat } from "./xvgPlotHelpers";
+import type { EnsembleSummary } from "./xvgEnsembleMath";
 import {
   MOVING_AVERAGE_WINDOWS,
   Y_NORMALIZATION_OPTIONS,
@@ -19,9 +20,14 @@ import {
 interface XvgStatsStripProps {
   stats: ZoomedSeriesStat[];
   rangeLabel: string;
+  ensembleSummary?: EnsembleSummary | null;
 }
 
-export const XvgStatsStrip: React.FC<XvgStatsStripProps> = ({ stats, rangeLabel }) => {
+export const XvgStatsStrip: React.FC<XvgStatsStripProps> = ({
+  stats,
+  rangeLabel,
+  ensembleSummary = null,
+}) => {
   if (stats.length === 0) return null;
   return (
     <div
@@ -32,6 +38,21 @@ export const XvgStatsStrip: React.FC<XvgStatsStripProps> = ({ stats, rangeLabel 
       }}
     >
       <span style={{ color: "var(--text-muted)" }}>区间 [{rangeLabel}]:</span>
+      {ensembleSummary && ensembleSummary.gridPoints >= 2 && (
+        <span
+          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-semibold"
+          style={{
+            backgroundColor: "var(--accent-soft)",
+            border: "1px solid var(--accent-border)",
+            color: "var(--accent)",
+          }}
+        >
+          <span>Ensemble (N={ensembleSummary.replicateCount}):</span>
+          <span>
+            {ensembleSummary.meanOfMeans.toFixed(4)} ± {ensembleSummary.meanSd.toFixed(4)}
+          </span>
+        </span>
+      )}
       {stats.map((st) => (
         <span
           key={st.name}
@@ -69,12 +90,16 @@ interface XvgControlsDrawerProps {
   reverseY: boolean;
   maWindow: number;
   normMode: YNormalizationMode;
+  showEnsemble: boolean;
+  canShowEnsemble: boolean;
   statsCount: number;
   onChangeChartPreset: (value: ChartPresetId) => void;
   onChangePaletteId: (value: PaletteId) => void;
   onChangePrintSizeId: (value: PrintSizeId) => void;
   onChangeMaWindow: (value: number) => void;
   onChangeNormMode: (value: YNormalizationMode) => void;
+  onToggleEnsemble: () => void;
+  onExportEnsembleCsv: () => void;
   onToggleOriginBox: () => void;
   onToggleShowGrid: () => void;
   onToggleSmooth: () => void;
@@ -98,12 +123,16 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
   reverseY,
   maWindow,
   normMode,
+  showEnsemble,
+  canShowEnsemble,
   statsCount,
   onChangeChartPreset,
   onChangePaletteId,
   onChangePrintSizeId,
   onChangeMaWindow,
   onChangeNormMode,
+  onToggleEnsemble,
+  onExportEnsembleCsv,
   onToggleOriginBox,
   onToggleShowGrid,
   onToggleSmooth,
@@ -208,6 +237,28 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
             ))}
           </select>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          disabled={!canShowEnsemble}
+          onClick={onToggleEnsemble}
+          className="gmx-btn gmx-btn-sm"
+          style={
+            showEnsemble && canShowEnsemble
+              ? { borderColor: "var(--accent)", color: "var(--accent)", backgroundColor: "var(--accent-soft)" }
+              : undefined
+          }
+          title="对已加载的 ≥2 条平行重复曲线对齐 X 轴并叠加均值 ± 1σ 包络"
+        >
+          平行重复均值 ± 1σ 包络
+        </button>
+        {canShowEnsemble && (
+          <button type="button" onClick={onExportEnsembleCsv} className="gmx-btn gmx-btn-sm">
+            导出 Ensemble CSV
+          </button>
+        )}
       </div>
 
       <div className="space-y-1.5">

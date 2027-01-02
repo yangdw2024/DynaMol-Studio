@@ -14,6 +14,7 @@ import {
   resolveNormalizedYAxisLabel,
   type YNormalizationMode,
 } from "./xvgSignalMath";
+import { buildEnsembleEnvelopeSeries } from "./xvgEnsembleMath";
 
 export interface LoadedXvg {
   fileName: string;
@@ -50,6 +51,7 @@ export interface BuildXvgChartOptionParams {
   overrides: PublicationChartOverrides;
   maWindow?: number;
   normMode?: YNormalizationMode;
+  showEnsemble?: boolean;
 }
 
 export interface OffscreenChartSize {
@@ -147,42 +149,18 @@ export function buildXvgChartOption(
   params: BuildXvgChartOptionParams
 ): echarts.EChartsOption {
   const {
-    loaded,
-    chartPreset,
-    activeColors,
-    smooth,
-    originBox,
-    showGrid,
-    reverseX,
-    reverseY,
-    zoomRange,
-    includeDataZoom,
-    overrides,
-    maWindow = 0,
-    normMode = "raw",
+    loaded, chartPreset, activeColors, smooth, originBox, showGrid, reverseX, reverseY,
+    zoomRange, includeDataZoom, overrides, maWindow = 0, normMode = "raw", showEnsemble = false,
   } = params;
 
   const preset = CHART_PRESETS[chartPreset];
-  const {
-    bg,
-    textColor,
-    axisColor,
-    splitColor,
-    fontWeight,
-    titleWeight,
-    spineWidth,
-    lineWidth,
-    fontScale,
-  } = preset;
+  const { bg, textColor, axisColor, splitColor, fontWeight, titleWeight, spineWidth, lineWidth, fontScale } = preset;
 
-  const series = buildNormalizedPlotSeries({
-    loaded,
-    activeColors,
-    smooth,
-    lineWidth,
-    maWindow,
-    normMode,
-  });
+  const series = buildNormalizedPlotSeries({ loaded, activeColors, smooth, lineWidth, maWindow, normMode });
+  if (showEnsemble) {
+    const env = buildEnsembleEnvelopeSeries({ loaded, normMode, smooth, lineWidth, ensembleColor: textColor });
+    if (env.series.length > 0) series.push(...env.series);
+  }
 
   const first = loaded[0]?.data;
   const axisCommon = {

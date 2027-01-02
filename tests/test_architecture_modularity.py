@@ -194,10 +194,12 @@ class ArchitectureModularityTests(unittest.TestCase):
         required = [
             xvg_dir / "xvgPlotHelpers.ts",
             xvg_dir / "xvgSignalMath.ts",
+            xvg_dir / "xvgEnsembleMath.ts",
             xvg_dir / "XvgToolbar.tsx",
             xvg_dir / "XvgStatsAndControls.tsx",
             xvg_dir / "__tests__" / "xvgPlotHelpers.test.ts",
             xvg_dir / "__tests__" / "xvgSignalMath.test.ts",
+            xvg_dir / "__tests__" / "xvgEnsembleMath.test.ts",
         ]
         for module in required:
             self.assertTrue(module.is_file(), f"Missing modularized xvgAnalyzer module: {module.name}")
