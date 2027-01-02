@@ -755,6 +755,36 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E8**: Multi-trajectory 3D RMSD/RMSF per-residue B-factor coloring & trajectory comparison overlay in `MoleculeViewport3D`.
   - **Campaign E10**: End-to-end Hydrogen-Bond & Salt-Bridge Occupancy Analyzer (`gmx hbond` / `hbnum.xvg` / contact lifetime summary) in `MdPipelineTab` & `XvgAnalyzerPanel`.
 
+---
+
+## Run #27 — Campaign E8: 3D Per-Residue B-Factor / RMSF Thermal Coloring, `rmsf.xvg` Debye-Waller Mapper & Flexibility Legend in `MoleculeViewport3D`
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `25db86a` (v0.6.0, local `main` ahead 8)
+- **Execution Mode**: Direct orchestrator implementation (serial execution; zero background write conflicts)
+- **Diagnosis**:
+  - `MoleculeViewport3D` supported CPK (`default`), `chain`, `residue`, and N→C `spectrum` coloring, but lacked a **per-residue thermal flexibility (`B-factor` / `RMSF`) coloring mode**—a core publication figure requirement for highlighting flexible loops, active-site dynamics, and OPV side-chain disorder directly on 3D structures.
+  - Users running `gmx rmsf -o rmsf.xvg` had no way to map residue RMSF fluctuations directly onto their 3D model's `b` field, view a calibrated blue→white→red thermal scale bar with top flexible hotspot residues, or export per-residue flexibility summaries to CSV.
+- **Implementation Summary**:
+  - Extended `ColorScheme` in `src/panels/viewport3d/types.ts` with `"bfactor"` and updated `buildColorSpec` in `src/panels/viewport3d/viewportMath.ts` to delegate `"bfactor"` to `buildBfactorColorSpec(range, "rwb")`.
+  - Created `src/panels/viewport3d/bfactorColoring.ts` (zero React/3Dmol imports):
+    - `rmsfNmToBfactorA2` & `bfactorA2ToRmsfNm`: exact crystallographic Debye-Waller conversion ($B = \frac{8\pi^2}{3}(10 \cdot \text{RMSF}_{\text{nm}})^2$ in $\text{\AA}^2$) with non-finite/negative clamps.
+    - `parseRmsfXvg` & `applyRmsfToAtoms`: parses GROMACS `gmx rmsf` `.xvg` tables (`#`/`@` comments skipped, sorted by residue index) and maps residue fluctuations onto live 3Dmol atoms by `resi` while reporting residue match coverage.
+    - `computeBfactorStats` & `aggregateResidueFlexibility`: computes min/max/mean/p95 statistics iteratively (zero `Math.min(...` / `Math.max(...` spread risk) and extracts the top-5 most flexible residues.
+    - `buildBfactorColorSpec` & `buildBfactorCsv`: guards degenerate constant-B structures (`max - min < 1e-4` → `[min, min + 1]`) and exports per-residue flexibility CSV (`chain,resi,resn,mean_b_A2,est_rmsf_nm,atom_count`).
+  - Created `src/panels/viewport3d/useBfactorOverlay.ts` to encapsulate original PDB B-factor snapshotting, live `rmsf.xvg` overlay import, PDB B-factor restoration, and CSV download without inflating `MoleculeViewport3D.tsx` (kept strictly `<= 450` lines).
+  - Updated `src/panels/viewport3d/ViewportToolbar.tsx` (`B-Factor / RMSF 热图` option + conditional `导入 RMSF` `.xvg` file picker), `src/panels/viewport3d/ViewportOverlayHud.tsx` (calibrated blue→white→red gradient legend, min/mean/max $\text{\AA}^2$, top-3 flexible residue chips, CSV export & PDB restore buttons), and `src/panels/MoleculeViewport3D.tsx`.
+  - Added 7 Vitest unit tests in `src/panels/viewport3d/__tests__/bfactorColoring.test.ts` and extended `test_molecule_viewport_3d_modularized` in `tests/test_architecture_modularity.py`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **238/238 passed** (23 test files, **+7 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,346 modules, 10.17s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_molecule_viewport_3d_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E10**: End-to-end Hydrogen-Bond & Salt-Bridge Occupancy Analyzer (`gmx hbond` / `hbnum.xvg` / contact lifetime summary) in `MdPipelineTab` & `XvgAnalyzerPanel`.
+  - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
+
 
 
 

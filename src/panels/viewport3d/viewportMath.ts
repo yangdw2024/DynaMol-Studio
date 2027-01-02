@@ -1,4 +1,5 @@
 import type { ThemeMode } from "../../types/gromacs";
+import { buildBfactorColorSpec } from "./bfactorColoring";
 import type { CanvasBg, ColorScheme, RenderStyle } from "./types";
 import { AUTO_LOD_ATOM_THRESHOLD } from "./types";
 
@@ -134,7 +135,10 @@ export function resolveEffectiveRenderStyle(
 }
 
 /** Build the 3Dmol color-scheme spec fragment for a given coloring mode. */
-export function buildColorSpec(colorScheme: ColorScheme): Record<string, unknown> {
+export function buildColorSpec(
+  colorScheme: ColorScheme,
+  bfactorRange?: { min: number; max: number } | null
+): Record<string, unknown> {
   switch (colorScheme) {
     case "chain":
       return { colorscheme: "chain" };
@@ -142,6 +146,8 @@ export function buildColorSpec(colorScheme: ColorScheme): Record<string, unknown
       return { colorscheme: "amino" };
     case "spectrum":
       return { color: "spectrum" };
+    case "bfactor":
+      return buildBfactorColorSpec(bfactorRange ?? null, "rwb");
     case "default":
     default:
       return { colorscheme: "Jmol" };

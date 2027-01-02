@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import {
+  Activity,
   Box,
   Camera,
   Eye,
@@ -54,10 +56,22 @@ export interface ViewportToolbarProps {
   onCanvasBgChange: (bg: CanvasBg) => void;
   onMeasureModeChange: (mode: MeasureMode) => void;
   onApplyViewPreset: (preset: ViewPreset) => void;
+  onImportRmsfXvg?: (fileName: string, rawText: string) => void;
 }
 
 /** Top professional 3D toolbar: structure loading, style, selection & export. */
 export function ViewportToolbar(props: ViewportToolbarProps) {
+  const rmsfInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleRmsfFilePicked = async (file: File | undefined) => {
+    if (!file || !props.onImportRmsfXvg) return;
+    try {
+      const text = await file.text();
+      props.onImportRmsfXvg(file.name, text);
+    } catch (err) {
+      props.onLog("stderr", `读取 RMSF 文件失败: ${err}`);
+    }
+  };
   const handlePickExternal = async () => {
     const picked = await pickFile({
       initialPath: props.workDir,
@@ -202,7 +216,36 @@ export function ViewportToolbar(props: ViewportToolbarProps) {
         <option value="chain">按链着色</option>
         <option value="residue">按残基着色</option>
         <option value="spectrum">彩虹渐变</option>
+        <option value="bfactor">B-Factor / RMSF 热图</option>
       </select>
+
+      {props.onImportRmsfXvg && (
+        <>
+          <input
+            ref={rmsfInputRef}
+            type="file"
+            accept=".xvg,.dat,.txt"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              void handleRmsfFilePicked(f);
+              e.target.value = "";
+            }}
+          />
+          {props.colorScheme === "bfactor" && (
+            <button
+              type="button"
+              onClick={() => rmsfInputRef.current?.click()}
+              title="导入 GROMACS gmx rmsf 生成的 rmsf.xvg 并按 Debye-Waller 公式映射至 3D 残基颜色"
+              className="gmx-btn gmx-btn-sm"
+              style={{ borderColor: "var(--accent-border)", color: "var(--accent)" }}
+            >
+              <Activity className="w-3.5 h-3.5" />
+              导入 RMSF
+            </button>
+          )}
+        </>
+      )}
 
       <button
         type="button"

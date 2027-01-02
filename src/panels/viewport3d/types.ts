@@ -23,7 +23,7 @@ export type RenderStyle =
   | "sphere"
   | "line";
 
-export type ColorScheme = "default" | "chain" | "residue" | "spectrum";
+export type ColorScheme = "default" | "chain" | "residue" | "spectrum" | "bfactor";
 
 export type CanvasBg = "auto" | "white" | "dark" | "black";
 

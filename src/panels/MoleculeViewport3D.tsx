@@ -40,6 +40,7 @@ import {
 import { TrajectoryPlayerBar } from "./viewport3d/TrajectoryPlayerBar";
 import { ViewportOverlayHud } from "./viewport3d/ViewportOverlayHud";
 import { ViewportToolbar } from "./viewport3d/ViewportToolbar";
+import { useBfactorOverlay } from "./viewport3d/useBfactorOverlay";
 import { useViewportStreaming } from "./viewport3d/useViewportStreaming";
 
 /**
@@ -90,16 +91,13 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
   const availableXtcs = [...(overview?.xtc_files ?? []), ...(overview?.dmtj_files ?? [])];
 
   const resolveBgHex = useCallback(() => resolveViewportBgHex(canvasBg, theme), [canvasBg, theme]);
+  const bfactor = useBfactorOverlay({ atomsRef, activeStructureFile, onColorSchemeChange: setColorScheme, onLog });
 
   // Triclinic/orthorhombic unit-cell wireframe + SA Z-cut plane, no GLModel rebuild.
   const redrawShapesOnly = useCallback(
     (viewer: any, bgHex: string) => {
       if (!viewer || !data) return;
-      try {
-        viewer.removeAllShapes?.();
-      } catch {
-        /* ignore */
-      }
+      try { viewer.removeAllShapes?.(); } catch { /* ignore */ }
       const { vA, vB, vC, edges } = computeUnitCellGeometry(liveBox9ARef.current, data.box_dims);
       if (showBox && vA[0] > 0.1 && vB[1] > 0.1 && vC[2] > 0.1) {
         const boxColor = bgHex === "#ffffff" || bgHex === "#f8fafc" ? "#64748b" : "#94a3b8";
@@ -107,30 +105,13 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
           viewer.addLine({
             start: { x: s[0], y: s[1], z: s[2] },
             end: { x: e[0], y: e[1], z: e[2] },
-            color: boxColor,
-            dashed: true,
-            dashLength: 0.6,
-            gapLength: 0.4,
-            opacity: 0.65,
+            color: boxColor, dashed: true, dashLength: 0.6, gapLength: 0.4, opacity: 0.65,
           });
         }
       }
       if (enableZCut) {
-        const { bx, by, zCutA } = computeZCutPlane(
-          vA,
-          vB,
-          vC,
-          liveZBoundsARef.current,
-          data.z_min,
-          data.z_max,
-          zCutRatio
-        );
-        viewer.addBox({
-          center: { x: bx / 2, y: by / 2, z: zCutA },
-          dimensions: { w: bx, h: by, d: 0.35 },
-          color: "#f43f5e",
-          opacity: 0.35,
-        });
+        const { bx, by, zCutA } = computeZCutPlane(vA, vB, vC, liveZBoundsARef.current, data.z_min, data.z_max, zCutRatio);
+        viewer.addBox({ center: { x: bx / 2, y: by / 2, z: zCutA }, dimensions: { w: bx, h: by, d: 0.35 }, color: "#f43f5e", opacity: 0.35 });
       }
       drawMeasurementsOnViewer(viewer, measurements, pendingAtoms, bgHex);
     },
@@ -140,7 +121,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
   const applyModelStyles = useCallback(
     (viewer: any, playingFastLod: boolean) => {
       if (!viewer || !modelRef.current) return;
-      const colorSpec = buildColorSpec(colorScheme);
+      const colorSpec = buildColorSpec(colorScheme, bfactor.bfactorStats);
       const effectiveStyle = resolveEffectiveRenderStyle(
         renderStyle,
         atomsRef.current.length,
@@ -161,7 +142,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
         if (evaporatedSerials.length > 0) viewer.setStyle({ serial: evaporatedSerials }, {});
       }
     },
-    [colorScheme, renderStyle, showSolvent]
+    [colorScheme, bfactor.bfactorStats, renderStyle, showSolvent]
   );
 
   const stream = useViewportStreaming({
@@ -289,6 +270,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
     const model = viewer.addModel(activePdbString, "pdb", { keepH: true });
     modelRef.current = model;
     atomsRef.current = model.selectedAtoms({});
+    bfactor.syncFromLoadedAtoms(atomsRef.current, activeStructureFile);
     applyModelStyles(viewer, false);
     redrawShapesOnly(viewer, bgHex);
     model.setClickable({}, true, (atom: any) => {
@@ -322,11 +304,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
     if (!viewer || !modelRef.current || !data) return;
     const bgHex = resolveBgHex();
     viewer.setBackgroundColor(bgHex, 1.0);
-    try {
-      viewer.removeAllLabels?.();
-    } catch {
-      /* ignore */
-    }
+    try { viewer.removeAllLabels?.(); } catch { /* ignore */ }
     applyModelStyles(viewer, stream.isPlaying);
     redrawShapesOnly(viewer, bgHex);
     if (!stream.isPlaying) {
@@ -334,20 +312,9 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
     }
     viewer.render();
   }, [
-    renderStyle,
-    colorScheme,
-    showSolvent,
-    showBox,
-    canvasBg,
-    enableZCut,
-    zCutRatio,
-    labelScope,
-    theme,
-    stream.isPlaying,
-    applyModelStyles,
-    redrawShapesOnly,
-    resolveBgHex,
-    data,
+    renderStyle, colorScheme, bfactor.bfactorVersion, showSolvent, showBox, canvasBg,
+    enableZCut, zCutRatio, labelScope, theme, stream.isPlaying, applyModelStyles,
+    redrawShapesOnly, resolveBgHex, data,
   ]);
 
   const applyViewPreset = (preset: ViewPreset) => {
@@ -394,6 +361,7 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
         onCanvasBgChange={setCanvasBg}
         onMeasureModeChange={(m) => { setMeasureMode(m); setPendingAtoms([]); }}
         onApplyViewPreset={applyViewPreset}
+        onImportRmsfXvg={bfactor.importRmsfXvg}
       />
       <div className="relative flex-1 min-h-[240px] w-full overflow-hidden">
         <div ref={containerRef} className="w-full h-full relative" />
@@ -418,6 +386,10 @@ export const MoleculeViewport3D: React.FC<MoleculeViewport3DProps> = ({
           }}
           onSeedDemoWorkspace={onSeedDemoWorkspace}
           onZCutRatioChange={setZCutRatio}
+          colorScheme={colorScheme}
+          bfactorStats={bfactor.bfactorStats}
+          onResetRmsfOverlay={bfactor.resetRmsfOverlay}
+          onExportBfactorCsv={bfactor.exportBfactorCsv}
         />
       </div>
       <TrajectoryPlayerBar

@@ -1,6 +1,7 @@
-import { Copy, Ruler, Sparkles, Trash2, X } from "lucide-react";
+import { Activity, Copy, Download, RotateCcw, Ruler, Sparkles, Trash2, X } from "lucide-react";
 import type { Structure3DData, XtcTrajectorySummary } from "../../types/gromacs";
-import type { MeasureMode } from "./types";
+import type { BfactorStats } from "./bfactorColoring";
+import type { ColorScheme, MeasureMode } from "./types";
 import {
   formatAtomShortLabel,
   formatMeasurementsTsv,
@@ -26,6 +27,10 @@ export interface ViewportOverlayHudProps {
   onCopyMeasurements?: (tsv: string) => void;
   onSeedDemoWorkspace?: () => void;
   onZCutRatioChange: (ratio: number) => void;
+  colorScheme?: ColorScheme;
+  bfactorStats?: BfactorStats | null;
+  onResetRmsfOverlay?: () => void;
+  onExportBfactorCsv?: () => void;
 }
 
 /**
@@ -176,6 +181,72 @@ export function ViewportOverlayHud(props: ViewportOverlayHudProps) {
               </button>
             </div>
           ))}
+        </div>
+      )}
+
+      {data && props.colorScheme === "bfactor" && props.bfactorStats && props.bfactorStats.count > 0 && (
+        <div
+          className="absolute left-2 w-[252px] px-2.5 py-2 rounded-lg text-[11px] flex flex-col gap-1.5"
+          style={{
+            top: props.enableZCut ? "3rem" : "0.5rem",
+            backgroundColor: "var(--bg-panel)",
+            border: "1px solid var(--border-subtle)",
+            color: "var(--text-primary)",
+          }}
+        >
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="flex items-center gap-1 font-medium truncate" style={{ color: "var(--accent)" }}>
+              <Activity className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate" title={props.bfactorStats.sourceLabel}>
+                {props.bfactorStats.source === "rmsf_xvg" ? "RMSF 热图" : "B-Factor 热图"}
+              </span>
+            </span>
+            <div className="flex items-center gap-1 shrink-0">
+              {props.bfactorStats.source === "rmsf_xvg" && props.onResetRmsfOverlay && (
+                <button
+                  type="button"
+                  onClick={props.onResetRmsfOverlay}
+                  title="还原为 PDB 原始 B-Factor"
+                  className="gmx-btn gmx-btn-sm px-1.5 py-0.5 text-[10px]"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
+              )}
+              {props.onExportBfactorCsv && (
+                <button
+                  type="button"
+                  onClick={props.onExportBfactorCsv}
+                  title="导出残基 B-Factor / RMSF 表 (CSV)"
+                  className="gmx-btn gmx-btn-sm px-1.5 py-0.5 text-[10px]"
+                >
+                  <Download className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div
+            className="h-2 w-full rounded"
+            style={{ background: "linear-gradient(90deg, #2563eb 0%, #f8fafc 50%, #dc2626 100%)" }}
+          />
+          <div className="flex items-center justify-between font-mono text-[10px]" style={{ color: "var(--text-secondary)" }}>
+            <span>{props.bfactorStats.min.toFixed(1)}</span>
+            <span>μ={props.bfactorStats.mean.toFixed(1)} Å²</span>
+            <span>{props.bfactorStats.max.toFixed(1)}</span>
+          </div>
+          {props.bfactorStats.topFlexible.length > 0 && (
+            <div className="flex flex-wrap gap-1 pt-0.5">
+              {props.bfactorStats.topFlexible.slice(0, 3).map((r) => (
+                <span
+                  key={`${r.chain}:${r.resi}`}
+                  className="px-1.5 py-0.5 rounded font-mono text-[10px]"
+                  style={{ backgroundColor: "var(--bg-subtle)", color: "var(--text-primary)" }}
+                  title={`估算 RMSF ≈ ${r.estRmsfNm.toFixed(3)} nm`}
+                >
+                  {r.resn}{r.resi}: {r.meanB.toFixed(1)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

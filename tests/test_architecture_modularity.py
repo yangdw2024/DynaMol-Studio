@@ -97,11 +97,14 @@ class ArchitectureModularityTests(unittest.TestCase):
         required = [
             viewport_dir / "types.ts",
             viewport_dir / "viewportMath.ts",
+            viewport_dir / "bfactorColoring.ts",
+            viewport_dir / "useBfactorOverlay.ts",
             viewport_dir / "geometryMeasure.ts",
             viewport_dir / "ViewportToolbar.tsx",
             viewport_dir / "TrajectoryPlayerBar.tsx",
             viewport_dir / "ViewportOverlayHud.tsx",
             viewport_dir / "__tests__" / "viewportMath.test.ts",
+            viewport_dir / "__tests__" / "bfactorColoring.test.ts",
             viewport_dir / "__tests__" / "geometryMeasure.test.ts",
         ]
         for module in required:
