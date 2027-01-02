@@ -15,8 +15,12 @@ import {
 } from "./xvgAnalyzer/xvgPlotHelpers";
 import { XvgToolbar } from "./xvgAnalyzer/XvgToolbar";
 import { XvgControlsDrawer, XvgStatsStrip } from "./xvgAnalyzer/XvgStatsAndControls";
+import { XvgContactOccupancyBar } from "./xvgAnalyzer/XvgContactOccupancyBar";
 import type { YNormalizationMode } from "./xvgAnalyzer/xvgSignalMath";
 import { buildEnsembleCsv, buildEnsembleEnvelopeSeries } from "./xvgAnalyzer/xvgEnsembleMath";
+import {
+  buildContactOccupancyCsv, computeZoomedContactReports, inferContactPreset, type ContactMode,
+} from "./xvgAnalyzer/xvgContactMath";
 
 interface XvgAnalyzerPanelProps {
   workDir: string;
@@ -51,6 +55,9 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
   const [maWindow, setMaWindow] = useState(0);
   const [normMode, setNormMode] = useState<YNormalizationMode>("raw");
   const [showEnsemble, setShowEnsemble] = useState(false);
+  const [showContactBar, setShowContactBar] = useState(false);
+  const [contactMode, setContactMode] = useState<ContactMode>("count_ge");
+  const [contactThreshold, setContactThreshold] = useState<number>(1);
   const [chartPreset, setChartPreset] = useState<ChartPresetId>("acs_bold");
   const [paletteId, setPaletteId] = useState<PaletteId>("okabe_ito");
   const [printSizeId, setPrintSizeId] = useState<PrintSizeId>("screen_auto");
@@ -120,6 +127,10 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
     [loaded, normMode, smooth, preset.lineWidth]
   );
   const canShowEnsemble = ensembleSummary.gridPoints >= 2;
+  const contactReports = useMemo(
+    () => (showContactBar ? computeZoomedContactReports(loaded, zoomRange, activeColors, contactMode, contactThreshold) : []),
+    [showContactBar, loaded, zoomRange, activeColors, contactMode, contactThreshold]
+  );
 
   useEffect(() => {
     const el = chartDivRef.current;
@@ -278,6 +289,21 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
     triggerTextDownload(`gromacs_ensemble_${Date.now()}.csv`, buildEnsembleCsv(ensembleSummary), "text/csv;charset=utf-8");
     onLog("system", `已导出平行重复 Ensemble Mean ± SD CSV (N=${ensembleSummary.replicateCount})`);
   };
+  const handleToggleContactBar = () => {
+    setShowContactBar((prev) => {
+      if (!prev && loaded.length > 0) {
+        const inferred = inferContactPreset(loaded);
+        setContactMode(inferred.mode);
+        setContactThreshold(inferred.threshold);
+      }
+      return !prev;
+    });
+  };
+  const handleExportContactCsv = () => {
+    if (contactReports.length === 0) return;
+    triggerTextDownload(`gromacs_contact_occupancy_${Date.now()}.csv`, buildContactOccupancyCsv(contactReports, rangeLabel), "text/csv;charset=utf-8");
+    onLog("system", `已导出氢键/盐桥占有率与寿命表 CSV (${contactReports.length} 条曲线)`);
+  };
 
   return (
     <div className="gmx-panel flex flex-col overflow-hidden">
@@ -285,13 +311,7 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         xvgFiles={xvgFiles}
         loaded={loaded}
         controlsOpen={controlsOpen}
-        onToggleFile={(f, active) => {
-          if (active) {
-            setLoaded((prev) => prev.filter((item) => item.fileName !== f));
-          } else {
-            loadOneFile(f, true);
-          }
-        }}
+        onToggleFile={(f, active) => active ? setLoaded((prev) => prev.filter((item) => item.fileName !== f)) : void loadOneFile(f, true)}
         onBrowseXvg={handleBrowseXvg}
         onToggleControls={() => setControlsOpen((v) => !v)}
         onClearAll={() => setLoaded([])}
@@ -299,68 +319,41 @@ export const XvgAnalyzerPanel: React.FC<XvgAnalyzerPanelProps> = ({
         onExportPng={handleExportPng}
       />
 
-      <XvgStatsStrip
-        stats={stats}
-        rangeLabel={rangeLabel}
-        ensembleSummary={showEnsemble ? ensembleSummary : null}
-      />
+      <XvgStatsStrip stats={stats} rangeLabel={rangeLabel} ensembleSummary={showEnsemble ? ensembleSummary : null} />
+      {showContactBar && (
+        <XvgContactOccupancyBar
+          reports={contactReports} mode={contactMode} threshold={contactThreshold}
+          onChangeMode={setContactMode} onChangeThreshold={setContactThreshold}
+          onExportCsv={handleExportContactCsv}
+          onCopyHbondCmd={(cmd) => { void navigator.clipboard?.writeText(cmd); onLog("system", "已复制 gmx hbond 命令行"); }}
+          onClose={() => setShowContactBar(false)}
+        />
+      )}
 
       {/* Full-Bleed ECharts Canvas (right-click opens FloatingPlotCard) */}
       <div
         className="relative flex-1 min-h-[260px] w-full"
-        onContextMenu={(e) => {
-          e.preventDefault();
-          setControlsOpen(true);
-        }}
-        style={
-          chartPreset === "transparent_ink"
-            ? TRANSPARENT_CHECKERBOARD_STYLE
-            : undefined
-        }
+        onContextMenu={(e) => { e.preventDefault(); setControlsOpen(true); }}
+        style={chartPreset === "transparent_ink" ? TRANSPARENT_CHECKERBOARD_STYLE : undefined}
       >
         <div ref={chartDivRef} className="w-full h-full" />
       </div>
 
       {/* Draggable & Resizable Publication Plot Controls */}
-      <FloatingPlotCard
-        id="xvg-plot-controls"
-        title="出版级出图与统计导出调参"
-        open={controlsOpen}
-        onClose={() => setControlsOpen(false)}
-        defaultWidth={370}
-        defaultHeight={450}
-      >
+      <FloatingPlotCard id="xvg-plot-controls" title="出版级出图与统计导出调参" open={controlsOpen} onClose={() => setControlsOpen(false)} defaultWidth={370} defaultHeight={450}>
         <XvgControlsDrawer
-          chartPreset={chartPreset}
-          paletteId={paletteId}
-          printSizeId={printSizeId}
-          originBox={originBox}
-          showGrid={showGrid}
-          smooth={smooth}
-          reverseX={reverseX}
-          reverseY={reverseY}
-          maWindow={maWindow}
-          normMode={normMode}
-          showEnsemble={showEnsemble}
-          canShowEnsemble={canShowEnsemble}
-          statsCount={stats.length}
-          onChangeChartPreset={setChartPreset}
-          onChangePaletteId={setPaletteId}
-          onChangePrintSizeId={setPrintSizeId}
-          onChangeMaWindow={setMaWindow}
-          onChangeNormMode={setNormMode}
-          onToggleEnsemble={() => setShowEnsemble((v) => !v)}
-          onExportEnsembleCsv={handleExportEnsembleCsv}
-          onToggleOriginBox={() => setOriginBox((v) => !v)}
-          onToggleShowGrid={() => setShowGrid((v) => !v)}
-          onToggleSmooth={() => setSmooth((v) => !v)}
-          onToggleReverseX={() => setReverseX((v) => !v)}
-          onToggleReverseY={() => setReverseY((v) => !v)}
-          onExportEcofigJson={handleExportEcofigJson}
-          onImportEcofigJson={handleImportEcofigJson}
-          onExportCsv={handleExportCsv}
-          onExportLatex={handleExportLatex}
-          onExportWord={handleExportWord}
+          chartPreset={chartPreset} paletteId={paletteId} printSizeId={printSizeId}
+          originBox={originBox} showGrid={showGrid} smooth={smooth} reverseX={reverseX} reverseY={reverseY}
+          maWindow={maWindow} normMode={normMode} showEnsemble={showEnsemble} canShowEnsemble={canShowEnsemble}
+          showContactBar={showContactBar} statsCount={stats.length}
+          onChangeChartPreset={setChartPreset} onChangePaletteId={setPaletteId} onChangePrintSizeId={setPrintSizeId}
+          onChangeMaWindow={setMaWindow} onChangeNormMode={setNormMode}
+          onToggleEnsemble={() => setShowEnsemble((v) => !v)} onToggleContactBar={handleToggleContactBar}
+          onExportEnsembleCsv={handleExportEnsembleCsv} onToggleOriginBox={() => setOriginBox((v) => !v)}
+          onToggleShowGrid={() => setShowGrid((v) => !v)} onToggleSmooth={() => setSmooth((v) => !v)}
+          onToggleReverseX={() => setReverseX((v) => !v)} onToggleReverseY={() => setReverseY((v) => !v)}
+          onExportEcofigJson={handleExportEcofigJson} onImportEcofigJson={handleImportEcofigJson}
+          onExportCsv={handleExportCsv} onExportLatex={handleExportLatex} onExportWord={handleExportWord}
         />
       </FloatingPlotCard>
     </div>

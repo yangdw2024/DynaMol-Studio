@@ -92,6 +92,7 @@ interface XvgControlsDrawerProps {
   normMode: YNormalizationMode;
   showEnsemble: boolean;
   canShowEnsemble: boolean;
+  showContactBar: boolean;
   statsCount: number;
   onChangeChartPreset: (value: ChartPresetId) => void;
   onChangePaletteId: (value: PaletteId) => void;
@@ -99,6 +100,7 @@ interface XvgControlsDrawerProps {
   onChangeMaWindow: (value: number) => void;
   onChangeNormMode: (value: YNormalizationMode) => void;
   onToggleEnsemble: () => void;
+  onToggleContactBar: () => void;
   onExportEnsembleCsv: () => void;
   onToggleOriginBox: () => void;
   onToggleShowGrid: () => void;
@@ -125,6 +127,7 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
   normMode,
   showEnsemble,
   canShowEnsemble,
+  showContactBar,
   statsCount,
   onChangeChartPreset,
   onChangePaletteId,
@@ -132,6 +135,7 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
   onChangeMaWindow,
   onChangeNormMode,
   onToggleEnsemble,
+  onToggleContactBar,
   onExportEnsembleCsv,
   onToggleOriginBox,
   onToggleShowGrid,
@@ -259,6 +263,19 @@ export const XvgControlsDrawer: React.FC<XvgControlsDrawerProps> = ({
             导出 Ensemble CSV
           </button>
         )}
+        <button
+          type="button"
+          onClick={onToggleContactBar}
+          className="gmx-btn gmx-btn-sm"
+          style={
+            showContactBar
+              ? { borderColor: "var(--accent)", color: "var(--accent)", backgroundColor: "var(--accent-soft)" }
+              : undefined
+          }
+          title="分析 hbnum.xvg / mindist.xvg 的氢键与盐桥占有率、连续寿命与切换次数"
+        >
+          氢键 / 盐桥占有率分析
+        </button>
       </div>
 
       <div className="space-y-1.5">

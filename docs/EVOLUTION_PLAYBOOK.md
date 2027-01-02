@@ -785,6 +785,32 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E10**: End-to-end Hydrogen-Bond & Salt-Bridge Occupancy Analyzer (`gmx hbond` / `hbnum.xvg` / contact lifetime summary) in `MdPipelineTab` & `XvgAnalyzerPanel`.
   - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
 
+---
+
+## Run #28 — Campaign E10: End-to-End Hydrogen-Bond & Salt-Bridge Contact Occupancy / Lifetime Analyzer in `XvgAnalyzerPanel`
+- **Date**: 2027-01-02
+- **Baseline HEAD**: `b405ae6` (v0.6.0, local `main` ahead 9)
+- **Execution Mode**: Direct orchestrator implementation (serial execution; zero background write conflicts)
+- **Diagnosis**:
+  - `XvgAnalyzerPanel` rendered `hbnum.xvg` / `mindist.xvg` curves and basic mean ± SD stats, but lacked quantitative **contact occupancy (%)**, **continuous contact burst lifetime (mean & max)**, **formation/breakage transition counts**, **stability classification**, and one-click `gmx hbond` command / occupancy CSV export needed for biomolecular and host-guest binding papers.
+- **Implementation Summary**:
+  - Created `src/panels/xvgAnalyzer/xvgContactMath.ts` (pure, zero React/ECharts imports, iterative bounds with zero `Math.min(...` / `Math.max(...`):
+    - `inferContactPreset`: auto-detects H-bond count mode (`Y >= 1` for `hbnum`/`hbond`/`hydrogen`) vs salt-bridge / minimum-distance cutoff mode (`Y <= 0.40 nm` for `salt`, `Y <= 0.35 nm` for `mindist`/`dist`).
+    - `analyzeSeriesContact` & `computeZoomedContactReports`: computes exact occupancy %, active/total frames, mean active value, median-`dx`-calibrated mean & max continuous contact burst lifetimes, transition counts, and stability tiers (`persistent >= 75%`, `moderate 30–75%`, `transient < 30%`) strictly synchronized with the active ECharts `zoomRange`.
+    - `buildContactOccupancyCsv` & `buildGmxHbondCommand`: exports RFC-4180 occupancy & lifetime CSV and builds sanitized `gmx hbond -f md.xtc -s md.tpr -n index.ndx -num hbnum.xvg -dist hbdist.xvg -hbm hbmap.xpm` command strings.
+  - Created `src/panels/xvgAnalyzer/XvgContactOccupancyBar.tsx` with mode selector, threshold input, `0.35 nm (氢键)` / `0.40 nm (盐桥)` quick cutoffs, per-series occupancy/lifetime chips, `复制 gmx hbond`, and `导出占有率 CSV`, and wired it into `XvgStatsAndControls.tsx` and `XvgAnalyzerPanel.tsx` (kept strictly `<= 380` lines).
+  - Added 7 Vitest unit tests in `src/panels/xvgAnalyzer/__tests__/xvgContactMath.test.ts` and extended `test_xvg_analyzer_panel_modularized` in `tests/test_architecture_modularity.py`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **245/245 passed** (24 test files, **+7 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,348 modules, 10.20s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_xvg_analyzer_panel_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
+  - **Campaign E12**: Automated Equilibration Convergence Diagnostic Report (Block-Averaged Drift, Drift-Slope Pass/Fail Matrix & One-Click Markdown/HTML QC Summary Export) across `LiveMonitorPanel` & `XvgAnalyzerPanel`.
+
 
 
 
