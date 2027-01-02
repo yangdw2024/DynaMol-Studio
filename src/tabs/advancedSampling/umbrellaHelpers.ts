@@ -60,6 +60,7 @@ export function targetFilenameForKind(kind: string): string {
   if (kind.startsWith("plumed_")) return "plumed.dat";
   if (kind === "smd_pull") return "pull_smd.mdp";
   if (kind === "umbrella_window") return "umbrella_window.mdp";
+  if (kind === "fep_window") return "fep_lambda.mdp";
   return `${kind}.mdp`;
 }
 

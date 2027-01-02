@@ -445,9 +445,12 @@ class ArchitectureModularityTests(unittest.TestCase):
         as_dir = REPO_ROOT / "src" / "tabs" / "advancedSampling"
         required = [
             as_dir / "umbrellaHelpers.ts",
+            as_dir / "fepHelpers.ts",
             as_dir / "PlumedSamplingSection.tsx",
             as_dir / "UmbrellaPmfSection.tsx",
+            as_dir / "FepAlchemicalSection.tsx",
             as_dir / "__tests__" / "umbrellaHelpers.test.ts",
+            as_dir / "__tests__" / "fepHelpers.test.ts",
         ]
         for module in required:
             self.assertTrue(module.is_file(), f"Missing modularized advancedSampling module: {module.name}")

@@ -700,6 +700,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E7**: End-to-end GROMACS Free-Energy Perturbation (FEP / Alchemical `lambda`-window) MDP & `gmx bar` workflow builder in `AdvancedSamplingTab`.
   - **Campaign E8**: Multi-trajectory 3D RMSD/RMSF per-residue B-factor coloring & trajectory comparison overlay in `MoleculeViewport3D`.
 
+---
+
+## Run #25 — Campaign E7 (v0.7.0 Feature Expansion #7): End-to-End GROMACS Alchemical FEP (`lambda`-Window) MDP, Batch Runner & `gmx bar` Workflow Builder
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `15ff86f` (`v0.6.0` + local ahead 6)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `AdvancedSamplingTab` supported PLUMED metadynamics and native GROMACS Umbrella Sampling / SMD Pull-Code PMF (`gmx wham`), but lacked an alchemical Free-Energy Perturbation (FEP) workflow for computing absolute solvation/binding free energies (`couple-moltype`) or relative ligand mutations (`A -> B`) with staged `coul-lambdas` / `vdw-lambdas`, soft-core Lennard-Jones parameters, Langevin (`sd`) integration, and `gmx bar` aggregation.
+- **Implementation Summary**:
+  - Created `src/tabs/advancedSampling/fepHelpers.ts` (**257 lines**, within `<= 260` guard):
+    - `getFepLambdaSchedule`: provides 3 scientifically staged Coulomb-then-VdW lambda schedules (`standard_11`, `staged_21`, `dense_31`) to prevent naked-charge overlaps, plus monotonic `bonded-lambdas` in `relative_fep` mode.
+    - `buildFepWindowMdp`: emits production-ready GROMACS FEP `.mdp` using stochastic dynamics (`integrator = sd`, `tau-t = 2.0`), soft-core parameters (`sc-alpha`, `sc-power`, `sc-sigma`, `sc-coul = no`), `calc-lambda-neighbors` (`-1` MBAR / `1` BAR), `dhdl-derivatives = yes`, `separate-dhdl-file = yes`, and conditional `couple-moltype` / `couple-intramol` decoupling directives.
+    - `buildFepBatchRunScript`: generates a portable POSIX shell script (`run_fep_windows.sh`) iterating all `lambda_00..lambda_NN` windows (`grompp` + `mdrun -dhdl`) and finishing with `gmx bar`.
+    - `buildGmxBarCommandSpec`: constructs a cross-platform `CommandSpec` with explicit per-window `lambda_XX/dhdl.xvg` arguments (avoiding shell glob failures on Windows) and `-b <barBeginPs>`.
+  - Created `src/tabs/advancedSampling/FepAlchemicalSection.tsx` (**192 lines**, within `<= 260` guard) and wired it into `src/tabs/AdvancedSamplingTab.tsx` (**214 lines**, well within `<= 230` guard) and `umbrellaHelpers.ts` (`fep_window` → `fep_lambda.mdp`, **250 lines**).
+  - Added 8 Vitest unit tests in `src/tabs/advancedSampling/__tests__/fepHelpers.test.ts` (**106 lines**) covering all 3 lambda schedules, `relative_fep` `bonded-lambdas`, index clamping, `sd` + soft-core MDP contracts, multi-group thermostat alignment, POSIX batch runner script generation, explicit `gmx bar` command args, and newline/semicolon sanitization.
+  - Extended `test_advanced_sampling_tab_modularized` in `tests/test_architecture_modularity.py` to enforce the presence and `<= 260`-line bound of `fepHelpers.ts`, `FepAlchemicalSection.tsx`, and `__tests__/fepHelpers.test.ts`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **224/224 passed** (21 test files, **+8 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,342 modules, 12.19s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_advanced_sampling_tab_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E8**: Multi-trajectory 3D RMSD/RMSF per-residue B-factor coloring & trajectory comparison overlay in `MoleculeViewport3D`.
+  - **Campaign E9**: Interactive GROMACS `gmx_MMPBSA` per-residue energy decomposition heatmap & top hotspot residue table in `MmpbsaTab`.
+
 
 
 
