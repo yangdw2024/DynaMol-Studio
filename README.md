@@ -44,9 +44,22 @@
 
 ![DynaMol-Studio Animated Walkthrough](docs/images/demo_walkthrough.gif)
 
-<sub>**Name note**: Formerly published as `GROMACS-Studio` (npm `@yangdw2024/gromacs-studio`). Legacy CLI binaries (`gmx-mcp`, `gmx-studio-daemon`) and GitHub redirects remain 100% compatible.</sub>
+<sub>**Name note**: Formerly published as `GROMACS-Studio` (npm `@yangdw2024/gromacs-studio`). Legacy CLI binaries (`gmx-mcp`, `gmx-studio-daemon`) and GitHub redirects remain 100% compatible. All walkthrough frames above are freshly recorded from the live `v0.7.0` build (clearly labeled browser preview demo data).</sub>
 
 </div>
+
+<br />
+
+## Out-of-the-Box Ecosystem (Zero Friction from Trial to HPC)
+
+Start in 10 seconds with **zero local GROMACS required**, then scale seamlessly to desktop, remote HPC clusters, AI agents, and sibling chemistry tools:
+
+| Stage | How to Start | What Works Immediately |
+| :--- | :--- | :--- |
+| **1 · Instant Browser Try** | [Open Live Sandbox →](https://yangdw2024.github.io/DynaMol-Studio/sandbox/) | Full Dockview UI, 9 themes, 3Dmol preview, ACS/Nature plotting, and HITL diff (clearly labeled preview data) |
+| **2 · Native Desktop (`3.60 MB`)** | Download `.exe` / `.dmg` / `.deb` below | Pure-Rust `.edr`/`.xtc`/`.dmtj` reading, `#ifdef` topology auditor, built-in OPV demo workspace, and 1-click `Standard GROMACS` / `OPV` profiles |
+| **3 · Remote HPC + AI MCP** | `npx -y @yangdw2024/gromacs-studio` or `cargo install gmx-mcp` | Zero-download `ssh -N -L` trajectory streaming, Slurm/PBS/SGE submission, and 22-tool sandboxed MCP with HITL `.mdp` diff |
+| **4 · Connected Research Stack** | Native JSON sidecar contracts | `MolForge` (`opv.qc_couplings.v1`) ↔ `CalChem` ↔ `WaveCraft` (`ecofig.style.v1`) ↔ `DynaMol-Studio` (`dynamol.run_bundle.v1`) ↔ `MolNova` (`molnova.scene.v1`) |
 
 <br />
 
@@ -136,15 +149,15 @@ Four end-to-end pillars verified by **259 Vitest**, **151 Rust**, and **27 Pytho
 - **Enhanced Sampling, Complex Prep & Transactional SA Evaporation**: Defaults strictly to `-maxwarn 0` with `simulation_manifest.json` override audit logging; **protein–ligand complex prep wizard**, **5 biomolecular & membrane presets**, **FEP λ-window + `gmx bar`**, **Umbrella/SMD + `gmx wham`**, **PLUMED MetaD/ABF**, 1-click 3-step chained PBC pipeline (`whole -> nojump -> center + compact`), and standalone cross-platform `gmx-studio-sa-delete` binary.
 - **Hardened Rust Core, Unified 73-Command RPC, Live Log Search & Zero-Download SSH Tunnel**: Thin Tauri shell + full-parity `dynamol-daemon` (`127.0.0.1:18430`, mandatory 256-bit CSPRNG Bearer token & `--workspace-root` sandbox) sharing `gmx_core::rpc` and up to 4 concurrent cross-process jobs (`MAX_CONCURRENT_JOBS = 4`); fail-closed `ssh -N -L` tunnel generator; HITL Unified Diff `.mdp` patcher with automatic `.bak` backup; `Standard GROMACS` / `OPV Ecosystem` 1-click profile switcher.
 
-## Feature Gallery
+## Feature Gallery (`v0.7.0` Live Captures)
 
-| MD 12-Step Pipeline (`light`) | 3D Molecular Viewport |
-| :---: | :---: |
-| ![Workbench Light](docs/images/01_workbench_light.png) | ![3D Viewport](docs/images/02_viewer3d_licorice.png) |
-| **Publication 2D XVG + `FloatingPlotCard`** | **Dark Theme (`emerald`) + White ACS Canvas** |
-| ![XVG Floating Card](docs/images/03_xvg_acs_floatcard.png) | ![Emerald Theme](docs/images/04_theme_emerald.png) |
-| **Omni Command Library (90+)** | **AI Agent · MCP Studio** |
-| ![Omni Commands](docs/images/05_omni_commands.png) | ![MCP Studio](docs/images/09_mcp_studio.png) |
+| Safe 12-Step MD Pipeline (`-maxwarn 0`) | Zero-OOM 3D Viewport (`Licorice 0.16 Å`) | 600 DPI ACS Plot + `FloatingPlotCard` |
+| :---: | :---: | :---: |
+| ![Workbench Light](docs/images/01_workbench_light.png) | ![3D Viewport](docs/images/02_viewer3d_licorice.png) | ![XVG Floating Card](docs/images/03_xvg_acs_floatcard.png) |
+| **Dark Emerald + White ACS Canvas** | **90+ Command Library + Live Monitor** | **Enhanced Sampling (PLUMED / FEP / WHAM)** |
+| ![Emerald Theme](docs/images/04_theme_emerald.png) | ![Omni Commands](docs/images/05_omni_commands.png) | ![Enhanced Sampling](docs/images/06_sampling_plumed.png) |
+| **MM-PBSA Energy & Residue Decomp** | **Dual-Engine & OPV Ecosystem Hub** | **AI Agent · 22-Tool MCP + HITL Diff** |
+| ![MM-PBSA Energy](docs/images/07_mmpbsa_energy.png) | ![Dual-Engine Ecosystem](docs/images/10_dual_engine_ecosystem.png) | ![MCP Studio](docs/images/09_mcp_studio.png) |
 
 ## Ecosystem Boundaries
 

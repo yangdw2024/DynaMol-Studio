@@ -884,6 +884,36 @@
       </div>
     </section>
 
+    <section id="ecosystem">
+      <div class="sec-head">
+        <div class="sec-kicker" data-i18n="eco_kicker">OUT-OF-THE-BOX ECOSYSTEM</div>
+        <h2 data-i18n="eco_h2">Zero friction from instant browser try to HPC &amp; multi-repo workflows.</h2>
+        <p class="sec-sub" data-i18n="eco_sub">Start in seconds with no local GROMACS required, then connect remote clusters, AI agents, and sibling chemistry tools through portable JSON contracts.</p>
+      </div>
+      <div class="stat-strip" style="max-width:none; margin-bottom:0;">
+        <div class="card" style="padding:18px;">
+          <span class="card-tag" data-i18n="e1_tag">01 · INSTANT TRY</span>
+          <h3 data-i18n="e1_t" style="font-size:15px;">Live Browser Sandbox</h3>
+          <p data-i18n="e1_d" style="font-size:13px;">Full Dockview UI, 9 themes, 3Dmol preview &amp; ACS plotting—zero install required (clearly labeled demo data).</p>
+        </div>
+        <div class="card" style="padding:18px;">
+          <span class="card-tag" data-i18n="e2_tag">02 · 3.60 MB DESKTOP</span>
+          <h3 data-i18n="e2_t" style="font-size:15px;">Built-In Demo &amp; Pure Rust</h3>
+          <p data-i18n="e2_d" style="font-size:13px;">Reads .edr/.xtc/.dmtj &amp; #ifdef topologies natively with zero local gmx, plus 1-click Standard / OPV profiles.</p>
+        </div>
+        <div class="card" style="padding:18px;">
+          <span class="card-tag" data-i18n="e3_tag">03 · HPC + 22-TOOL MCP</span>
+          <h3 data-i18n="e3_t" style="font-size:15px;">npx · Cargo · SSH Daemon</h3>
+          <p data-i18n="e3_d" style="font-size:13px;">Stream multi-GB cluster trajectories over ssh -N -L and connect Claude / Codex / Cursor with HITL diff.</p>
+        </div>
+        <div class="card" style="padding:18px;">
+          <span class="card-tag" data-i18n="e4_tag">04 · CONNECTED STACK</span>
+          <h3 data-i18n="e4_t" style="font-size:15px;">MolForge · WaveCraft · MolNova</h3>
+          <p data-i18n="e4_d" style="font-size:13px;">Portable sidecar contracts: run_bundle.v1, qc_couplings.v1, ecofig.style.v1 &amp; molnova.scene.v1.</p>
+        </div>
+      </div>
+    </section>
+
     <section id="architecture">
       <div class="sec-head">
         <div class="sec-kicker" data-i18n="arch_kicker">UNIFIED PURE-RUST ARCHITECTURE</div>
@@ -1106,7 +1136,7 @@
       <div class="gallery">
         <button class="shot" type="button" data-idx="0">
           <img src="images/01_workbench_light.png" alt="12-Step Safe MD Pipeline (Light)" loading="lazy" />
-          <div class="shot-cap"><span data-i18n="g1">12-Step Safe MD Pipeline (Light)</span><span class="shot-zoom">⤢</span></div>
+          <div class="shot-cap"><span data-i18n="g1">12-Step Safe MD Pipeline (-maxwarn 0)</span><span class="shot-zoom">⤢</span></div>
         </button>
         <button class="shot" type="button" data-idx="1">
           <img src="images/02_viewer3d_licorice.png" alt="Zero-OOM 3D Viewport" loading="lazy" />
@@ -1114,19 +1144,31 @@
         </button>
         <button class="shot" type="button" data-idx="2">
           <img src="images/03_xvg_acs_floatcard.png" alt="600 DPI ACS Bold XVG" loading="lazy" />
-          <div class="shot-cap"><span data-i18n="g3">600 DPI ACS Bold XVG + FloatingPlotCard</span><span class="shot-zoom">⤢</span></div>
+          <div class="shot-cap"><span data-i18n="g3">600 DPI ACS Plot + FloatingPlotCard</span><span class="shot-zoom">⤢</span></div>
         </button>
         <button class="shot" type="button" data-idx="3">
           <img src="images/04_theme_emerald.png" alt="Dark Emerald Theme + White ACS Canvas" loading="lazy" />
-          <div class="shot-cap"><span data-i18n="g4">Dark Emerald Theme + Decoupled White Canvas</span><span class="shot-zoom">⤢</span></div>
+          <div class="shot-cap"><span data-i18n="g4">Dark Emerald Theme + White ACS Canvas</span><span class="shot-zoom">⤢</span></div>
         </button>
         <button class="shot" type="button" data-idx="4">
           <img src="images/05_omni_commands.png" alt="Omni GROMACS Command Library" loading="lazy" />
-          <div class="shot-cap"><span data-i18n="g5">Omni GROMACS Command Library (90+)</span><span class="shot-zoom">⤢</span></div>
+          <div class="shot-cap"><span data-i18n="g5">90+ Command Library + Live Monitor</span><span class="shot-zoom">⤢</span></div>
         </button>
         <button class="shot" type="button" data-idx="5">
+          <img src="images/06_sampling_plumed.png" alt="Enhanced Sampling PLUMED FEP WHAM" loading="lazy" />
+          <div class="shot-cap"><span data-i18n="g6">Enhanced Sampling (PLUMED / FEP / WHAM)</span><span class="shot-zoom">⤢</span></div>
+        </button>
+        <button class="shot" type="button" data-idx="6">
+          <img src="images/07_mmpbsa_energy.png" alt="MM-PBSA Binding Energy and Residue Decomposition" loading="lazy" />
+          <div class="shot-cap"><span data-i18n="g7">MM-PBSA Energy &amp; Residue Decomp</span><span class="shot-zoom">⤢</span></div>
+        </button>
+        <button class="shot" type="button" data-idx="7">
+          <img src="images/10_dual_engine_ecosystem.png" alt="Dual-Engine and OPV Ecosystem Hub" loading="lazy" />
+          <div class="shot-cap"><span data-i18n="g8">Dual-Engine &amp; OPV Ecosystem Hub</span><span class="shot-zoom">⤢</span></div>
+        </button>
+        <button class="shot" type="button" data-idx="8">
           <img src="images/09_mcp_studio.png" alt="AI Agent 22-Tool MCP Studio" loading="lazy" />
-          <div class="shot-cap"><span data-i18n="g6">AI Agent · 22-Tool MCP Studio</span><span class="shot-zoom">⤢</span></div>
+          <div class="shot-cap"><span data-i18n="g9">AI Agent · 22-Tool MCP + HITL Diff</span><span class="shot-zoom">⤢</span></div>
         </button>
       </div>
     </section>
@@ -1206,7 +1248,10 @@
       { src: "images/03_xvg_acs_floatcard.png", key: "g3" },
       { src: "images/04_theme_emerald.png", key: "g4" },
       { src: "images/05_omni_commands.png", key: "g5" },
-      { src: "images/09_mcp_studio.png", key: "g6" }
+      { src: "images/06_sampling_plumed.png", key: "g6" },
+      { src: "images/07_mmpbsa_energy.png", key: "g7" },
+      { src: "images/10_dual_engine_ecosystem.png", key: "g8" },
+      { src: "images/09_mcp_studio.png", key: "g9" }
     ];
 
     const I18N = {
@@ -1238,6 +1283,22 @@
         tab_cargo: "Cargo / Benchmark",
         copy_idle: "Copy",
         copy_done: "Copied ✓",
+
+        eco_kicker: "OUT-OF-THE-BOX ECOSYSTEM",
+        eco_h2: "Zero friction from instant browser try to HPC & multi-repo workflows.",
+        eco_sub: "Start in seconds with no local GROMACS required, then connect remote clusters, AI agents, and sibling chemistry tools through portable JSON contracts.",
+        e1_tag: "01 · INSTANT TRY",
+        e1_t: "Live Browser Sandbox",
+        e1_d: "Full Dockview UI, 9 themes, 3Dmol preview & ACS plotting—zero install required (clearly labeled demo data).",
+        e2_tag: "02 · 3.60 MB DESKTOP",
+        e2_t: "Built-In Demo & Pure Rust",
+        e2_d: "Reads .edr/.xtc/.dmtj & #ifdef topologies natively with zero local gmx, plus 1-click Standard / OPV profiles.",
+        e3_tag: "03 · HPC + 22-TOOL MCP",
+        e3_t: "npx · Cargo · SSH Daemon",
+        e3_d: "Stream multi-GB cluster trajectories over ssh -N -L and connect Claude / Codex / Cursor with HITL diff.",
+        e4_tag: "04 · CONNECTED STACK",
+        e4_t: "MolForge · WaveCraft · MolNova",
+        e4_d: "Portable sidecar contracts: run_bundle.v1, qc_couplings.v1, ecofig.style.v1 & molnova.scene.v1.",
 
         arch_kicker: "UNIFIED PURE-RUST ARCHITECTURE",
         arch_h2: "One scientific core driving desktop, SSH daemon & AI agents.",
@@ -1335,12 +1396,15 @@
         gal_kicker: "WORKBENCH GALLERY",
         gal_h2: "Dockable layout, 9 themes & publication-ready charts.",
         gal_sub: "Click any screenshot to inspect full resolution.",
-        g1: "12-Step Safe MD Pipeline (Light)",
+        g1: "12-Step Safe MD Pipeline (-maxwarn 0)",
         g2: "Zero-OOM 3D Viewport (Licorice 0.16 Å)",
-        g3: "600 DPI ACS Bold XVG + FloatingPlotCard",
-        g4: "Dark Emerald Theme + Decoupled White Canvas",
-        g5: "Omni GROMACS Command Library (90+)",
-        g6: "AI Agent · 22-Tool MCP Studio",
+        g3: "600 DPI ACS Plot + FloatingPlotCard",
+        g4: "Dark Emerald Theme + White ACS Canvas",
+        g5: "90+ Command Library + Live Monitor",
+        g6: "Enhanced Sampling (PLUMED / FEP / WHAM)",
+        g7: "MM-PBSA Energy & Residue Decomp",
+        g8: "Dual-Engine & OPV Ecosystem Hub",
+        g9: "AI Agent · 22-Tool MCP + HITL Diff",
 
         faq_kicker: "FAQ",
         faq_h2: "Quick answers before you install.",
@@ -1384,6 +1448,22 @@
         tab_cargo: "Cargo / 性能基准",
         copy_idle: "复制",
         copy_done: "已复制 ✓",
+
+        eco_kicker: "开箱即用生态",
+        eco_h2: "从浏览器秒开体验到超算与多仓联动，全程零阻力。",
+        eco_sub: "无需预先安装 GROMACS 即可上手，并通过零盘符 JSON 契约无缝打通远端超算、AI Agent 与同系量化/可视化工具。",
+        e1_tag: "01 · 浏览器秒开",
+        e1_t: "在线交互沙盒",
+        e1_d: "零安装体验 Dockview 停靠界面、9 套主题、3Dmol 与 ACS 绘图（明确标注示例数据）。",
+        e2_tag: "02 · 3.60 MB 桌面端",
+        e2_t: "内置示例 + 纯 Rust 直读",
+        e2_d: "免装本地 gmx 直读 .edr/.xtc/.dmtj 与 #ifdef 拓扑，一键切换标准 GROMACS / OPV 生态。",
+        e3_tag: "03 · 超算 + 22 工具 MCP",
+        e3_t: "npx · Cargo · SSH 守护进程",
+        e3_d: "通过 ssh -N -L 免下载直看大轨迹，支持 Slurm/PBS/SGE 与 HITL Diff 审批闭环。",
+        e4_tag: "04 · 多仓科研闭环",
+        e4_t: "MolForge · WaveCraft · MolNova",
+        e4_d: "互通契约：run_bundle.v1、qc_couplings.v1、ecofig.style.v1 与 molnova.scene.v1。",
 
         arch_kicker: "统一纯 RUST 分层架构",
         arch_h2: "同一套科学内核，同时驱动桌面端、SSH 守护进程与 AI Agent。",
@@ -1481,12 +1561,15 @@
         gal_kicker: "工作台界面预览",
         gal_h2: "自由停靠分屏、9 套科研主题与出版级出图。",
         gal_sub: "点击任意截图可全屏放大检视细节。",
-        g1: "12 步安全 MD 流程（科研纯白）",
+        g1: "12 步安全 MD 流程（-maxwarn 0）",
         g2: "零内存膨胀 3D 视口（Licorice 0.16 Å）",
-        g3: "600 DPI ACS 粗体 XVG + 悬浮调参卡",
-        g4: "翡翠极光暗色主题 + 独立纯白出图画布",
-        g5: "GROMACS 全命令库（90+ 常用命令）",
-        g6: "AI Agent · 22 工具 MCP 工作室",
+        g3: "600 DPI ACS 绘图 + 展开态调参浮窗",
+        g4: "翡翠极光暗色 + 独立纯白 ACS 画布",
+        g5: "90+ 全命令库 + 实时监控 KPI",
+        g6: "增强采样（PLUMED / FEP / WHAM）",
+        g7: "MM-PBSA 自由能与逐残基分解",
+        g8: "双引擎与 OPV 生态联动中枢",
+        g9: "AI Agent · 22 工具 MCP + HITL Diff",
 
         faq_kicker: "常见问题",
         faq_h2: "安装前你可能关心的问题。",

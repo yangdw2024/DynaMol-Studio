@@ -44,9 +44,22 @@
 
 ![DynaMol-Studio 功能演示动画](docs/images/demo_walkthrough.gif)
 
-<sub>**更名说明**：原名 `GROMACS-Studio`（npm 包名保持 `@yangdw2024/gromacs-studio`），旧版 `gmx-mcp`、`gmx-studio-daemon` CLI 与 GitHub 链接 100% 向后兼容。</sub>
+<sub>**更名说明**：原名 `GROMACS-Studio`（npm 包名保持 `@yangdw2024/gromacs-studio`），旧版 `gmx-mcp`、`gmx-studio-daemon` CLI 与 GitHub 链接 100% 向后兼容。上方动画为基于 `v0.7.0` 正式构建实机录制的 8 场景演示（浏览器预览采用明确标注的示例数据）。</sub>
 
 </div>
+
+<br />
+
+## 开箱即用生态（零门槛体验 → 超算与多仓联动）
+
+**无需预先安装 GROMACS**，10 秒即可从浏览器体验无缝演进到桌面工作台、超算集群、AI Agent 与全链路科研工具链：
+
+| 阶段 | 一键启动方式 | 开箱即用能力 |
+| :--- | :--- | :--- |
+| **1 · 浏览器零安装体验** | [打开在线沙盒 →](https://yangdw2024.github.io/DynaMol-Studio/sandbox/) | 完整 Dockview 自由停靠界面、9 套主题、3Dmol 预览、ACS/Nature 绘图与 HITL Diff（明确标注示例数据） |
+| **2 · 原生桌面端（`3.60 MB`）** | 下载下方 `.exe` / `.dmg` / `.deb` | 纯 Rust 直读 `.edr`/`.xtc`/`.dmtj`、`#ifdef` 拓扑预检、内置示例工作区，一键切换 `标准 GROMACS` / `OPV 生态` |
+| **3 · 远端超算 + AI MCP** | `npx -y @yangdw2024/gromacs-studio` 或 `cargo install gmx-mcp` | 零下载 `ssh -N -L` 流式直看、Slurm/PBS/SGE 调度与 22 工具安全沙箱 MCP + HITL `.mdp` 补丁审批 |
+| **4 · 多仓科研生态闭环** | 零盘符跨仓 JSON 契约 | `MolForge`（`opv.qc_couplings.v1`）↔ `CalChem` ↔ `WaveCraft`（`ecofig.style.v1`）↔ `DynaMol-Studio`（`dynamol.run_bundle.v1`）↔ `MolNova`（`molnova.scene.v1`） |
 
 <br />
 
@@ -136,15 +149,15 @@ Read https://yangdw2024.github.io/DynaMol-Studio/SKILL.md and configure DynaMol-
 - **增强采样、复合物向导与事务级 SA 蒸发**：默认严格 `-maxwarn 0` 并留痕于 `simulation_manifest.json`；内置 **蛋白–配体复合物搭建向导**、**5 类生物分子与膜体系预设**、**FEP λ 窗口与 `gmx bar`**、**Umbrella/SMD 与 `gmx wham`**、**PLUMED MetaD/ABF** 及跨平台 `gmx-studio-sa-delete` CLI。
 - **薄壳 Tauri + 统一 73 命令 RPC + 终端实时搜索 + 零下载 SSH 隧道**：桌面端与 `dynamol-daemon` 100% 共享 `gmx_core::rpc`，支持最多 4 路并发作业、强制 256-bit CSPRNG Token 与 `--workspace-root` 沙箱，一键切换 `Standard GROMACS` 与 `OPV Ecosystem` 视图。
 
-## 全功能截图展示
+## 全功能截图展示（`v0.7.0` 实机直截）
 
-| MD 12 步安全流程（科研纯白） | 3D 分子视口 |
-| :---: | :---: |
-| ![Workbench Light](docs/images/01_workbench_light.png) | ![3D Viewport](docs/images/02_viewer3d_licorice.png) |
-| **出版级 2D XVG + 调参浮窗** | **翡翠极光暗色主题 + 纯白 ACS 画布** |
-| ![XVG Floating Card](docs/images/03_xvg_acs_floatcard.png) | ![Emerald Theme](docs/images/04_theme_emerald.png) |
-| **GROMACS 全命令库 (90+)** | **AI Agent · MCP 工作室** |
-| ![Omni Commands](docs/images/05_omni_commands.png) | ![MCP Studio](docs/images/09_mcp_studio.png) |
+| 12 步安全 MD 流程（`-maxwarn 0`） | 零内存膨胀 3D 视口（Licorice 0.16 Å） | 600 DPI ACS 绘图 + 展开态调参浮窗 |
+| :---: | :---: | :---: |
+| ![Workbench Light](docs/images/01_workbench_light.png) | ![3D Viewport](docs/images/02_viewer3d_licorice.png) | ![XVG Floating Card](docs/images/03_xvg_acs_floatcard.png) |
+| **翡翠极光暗色 + 独立纯白 ACS 画布** | **90+ 全命令库 + 实时监控 KPI** | **增强采样（PLUMED / FEP / WHAM）** |
+| ![Emerald Theme](docs/images/04_theme_emerald.png) | ![Omni Commands](docs/images/05_omni_commands.png) | ![Enhanced Sampling](docs/images/06_sampling_plumed.png) |
+| **MM-PBSA 自由能与逐残基分解** | **双引擎与 OPV 生态联动中枢** | **AI Agent · 22 工具 MCP + HITL Diff** |
+| ![MM-PBSA Energy](docs/images/07_mmpbsa_energy.png) | ![Dual-Engine Ecosystem](docs/images/10_dual_engine_ecosystem.png) | ![MCP Studio](docs/images/09_mcp_studio.png) |
 
 ## 生态边界
 
