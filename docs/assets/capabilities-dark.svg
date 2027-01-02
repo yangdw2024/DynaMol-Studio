@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 264" width="900" height="264" role="img" aria-label="DynaMol-Studio v0.7.0 Capabilities Matrix (Dark)">
+  <defs>
+    <linearGradient id="cAccentD" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="898" height="262" rx="16" fill="#070D19" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="28" y="18" width="844" height="3" rx="1.5" fill="url(#cAccentD)" opacity="0.88"/>
+  <text x="450" y="44" text-anchor="middle" fill="#94A3B8" font-family="Inter, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6">v0.7.0 SCIENTIFIC CAPABILITY MAP · 259 VITEST · 151 RUST · 27 PYTHON · 0 .unwrap()</text>
+
+  <!-- 4 Pillar Cards -->
+  <rect x="28" y="64" width="201" height="174" rx="11" fill="#0F172A" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="44" y="88" fill="#38BDF8" font-family="JetBrains Mono, Consolas, monospace" font-size="10.5" font-weight="700">01 · PREP &amp; SAFETY</text>
+  <g fill="#E2E8F0" font-family="Inter, Arial, sans-serif" font-size="11.5">
+    <text x="44" y="114">• #include / #ifdef Linter</text>
+    <text x="44" y="136">• Net-Charge &amp; Ion Hint</text>
+    <text x="44" y="158">• -maxwarn 0 Audit JSON</text>
+    <text x="44" y="180">• Complex Prep Wizard</text>
+    <text x="44" y="202">• index.ndx &amp; posre_lig</text>
+    <text x="44" y="224" fill="#7DD3FC" font-size="10.4">5 Biomol &amp; Membrane Presets</text>
+  </g>
+
+  <rect x="242" y="64" width="201" height="174" rx="11" fill="#0F172A" stroke="#10B981" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="258" y="88" fill="#34D399" font-family="JetBrains Mono, Consolas, monospace" font-size="10.5" font-weight="700">02 · RUN &amp; ENHANCED MD</text>
+  <g fill="#E2E8F0" font-family="Inter, Arial, sans-serif" font-size="11.5">
+    <text x="258" y="114">• GROMACS + DynaMol</text>
+    <text x="258" y="136">• Umbrella / SMD &amp; WHAM</text>
+    <text x="258" y="158">• FEP λ-Window &amp; gmx bar</text>
+    <text x="258" y="180">• PLUMED MetaD / ABF</text>
+    <text x="258" y="202">• Slurm / PBS / SGE + SSH</text>
+    <text x="258" y="224" fill="#6EE7B7" font-size="10.4">4-Job Atomic Lock Ledger</text>
+  </g>
+
+  <rect x="456" y="64" width="201" height="174" rx="11" fill="#0F172A" stroke="#818CF8" stroke-opacity="0.5" stroke-width="1.2"/>
+  <text x="472" y="88" fill="#A5B4FC" font-family="JetBrains Mono, Consolas, monospace" font-size="10.5" font-weight="700">03 · ANALYSIS &amp; 600 DPI</text>
+  <g fill="#E2E8F0" font-family="Inter, Arial, sans-serif" font-size="11.5">
+    <text x="472" y="114">• 2D Boltzmann FEL Map</text>
+    <text x="472" y="136">• H-Bond / Salt-Bridge</text>
+    <text x="472" y="158">• MM-PBSA Per-Residue</text>
+    <text x="472" y="180">• Block-Avg QC Report</text>
+    <text x="472" y="202">• Ensemble Mean ± 1σ</text>
+    <text x="472" y="224" fill="#C7D2FE" font-size="10.4">MA · Z-Score · OLS Drift</text>
+  </g>
+
+  <rect x="670" y="64" width="202" height="174" rx="11" fill="#0F172A" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1.2"/>
+  <text x="686" y="88" fill="#FBBF24" font-family="JetBrains Mono, Consolas, monospace" font-size="10.5" font-weight="700">04 · 3D &amp; AI MCP</text>
+  <g fill="#E2E8F0" font-family="Inter, Arial, sans-serif" font-size="11.5">
+    <text x="686" y="114">• 3D B-Factor / RMSF Map</text>
+    <text x="686" y="136">• Live Dist / Angle / Dihed</text>
+    <text x="686" y="158">• .xtc / .dmtj GMXF Stream</text>
+    <text x="686" y="180">• Live Log Search &amp; Diag</text>
+    <text x="686" y="202">• 22-Tool Sandboxed MCP</text>
+    <text x="686" y="224" fill="#FCD34D" font-size="10.4">HITL MDP Unified Diff</text>
+  </g>
+</svg>

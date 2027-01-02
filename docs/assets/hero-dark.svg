@@ -1,39 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 320" width="900" height="320" role="img" aria-label="DynaMol-Studio unified pure-Rust architecture (dark)">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 316" width="900" height="316" role="img" aria-label="DynaMol-Studio v0.7.0 Unified Pure-Rust Architecture (Dark)">
   <defs>
     <linearGradient id="bgD" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0b1120"/>
-      <stop offset="100%" stop-color="#111827"/>
+      <stop offset="0%" stop-color="#050807"/>
+      <stop offset="50%" stop-color="#0B132B"/>
+      <stop offset="100%" stop-color="#07131A"/>
     </linearGradient>
-    <linearGradient id="accentD" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#10b981"/>
+    <linearGradient id="accentGradD" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
     </linearGradient>
+    <radialGradient id="glowD" cx="50%" cy="16%" r="58%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#050807" stop-opacity="0"/>
+    </radialGradient>
+    <marker id="arrD" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 z" fill="#38BDF8" fill-opacity="0.88"/>
+    </marker>
+    <marker id="arrGD" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0 1 L10 5 L0 9 z" fill="#10B981" fill-opacity="0.88"/>
+    </marker>
   </defs>
-  <rect width="900" height="320" rx="16" fill="url(#bgD)" stroke="#1e293b" stroke-width="1.5"/>
-  <text x="450" y="42" text-anchor="middle" fill="#f8fafc" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="22" font-weight="800">One Pure-Rust Scientific Core · Three Synchronized Surfaces</text>
-  <text x="450" y="66" text-anchor="middle" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13">Zero-gmx .edr/.xtc/.dmtj decoding · -maxwarn 0 audit · 73 unified RPCs · 0 .unwrap() in production</text>
 
-  <!-- 3 Surface Cards -->
-  <rect x="36" y="92" width="256" height="104" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
-  <text x="54" y="120" fill="#38bdf8" font-family="JetBrains Mono,Consolas,monospace" font-size="12" font-weight="700">DESKTOP · TAURI 2</text>
-  <text x="54" y="144" fill="#f8fafc" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">3.56 MB Native App</text>
-  <text x="54" y="166" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Dockview · 3Dmol WebGL · ECharts 6</text>
-  <text x="54" y="184" fill="#10b981" font-family="JetBrains Mono,Consolas,monospace" font-size="11">Win 3.56 MB · macOS 6.67 MB · Linux 6.52 MB</text>
+  <rect x="1" y="1" width="898" height="314" rx="16" fill="url(#bgD)" stroke="#1E293B" stroke-width="1.5"/>
+  <rect x="1" y="1" width="898" height="314" rx="16" fill="url(#glowD)"/>
+  <rect x="28" y="18" width="844" height="3" rx="1.5" fill="url(#accentGradD)" opacity="0.9"/>
 
-  <rect x="322" y="92" width="256" height="104" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
-  <text x="340" y="120" fill="#10b981" font-family="JetBrains Mono,Consolas,monospace" font-size="12" font-weight="700">REMOTE HPC · SSH TUNNEL</text>
-  <text x="340" y="144" fill="#f8fafc" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">Zero-Download Daemon</text>
-  <text x="340" y="166" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Stream 20 GB remote .xtc/.edr via ssh -N -L</text>
-  <text x="340" y="184" fill="#38bdf8" font-family="JetBrains Mono,Consolas,monospace" font-size="11">256-bit CSPRNG Token · Workspace Sandbox</text>
+  <!-- Eyebrow -->
+  <text x="450" y="42" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="11" font-weight="700" letter-spacing="1.6" fill="#94A3B8">UNIFIED PURE-RUST MD WORKBENCH ARCHITECTURE · v0.7.0</text>
 
-  <rect x="608" y="92" width="256" height="104" rx="12" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
-  <text x="626" y="120" fill="#a78bfa" font-family="JetBrains Mono,Consolas,monospace" font-size="12" font-weight="700">AI AGENTS · STDIO MCP</text>
-  <text x="626" y="144" fill="#f8fafc" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="16" font-weight="700">22-Tool Rust MCP Server</text>
-  <text x="626" y="166" fill="#94a3b8" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12">Claude · Codex · Cursor · Gemini CLI</text>
-  <text x="626" y="184" fill="#a78bfa" font-family="JetBrains Mono,Consolas,monospace" font-size="11">HITL MDP Diff · 22 Red-Team Guards (RT-01..22)</text>
+  <!-- Tier 1: Core Engine -->
+  <rect x="96" y="56" width="708" height="62" rx="12" fill="#0F172A" stroke="#38BDF8" stroke-width="1.4"/>
+  <text x="450" y="81" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="16" font-weight="800" fill="#F8FAFC">One Pure-Rust Scientific Core (crates/gmx-core)</text>
+  <text x="450" y="102" text-anchor="middle" font-family="JetBrains Mono, Consolas, monospace" font-size="11" fill="#7DD3FC">0 .unwrap() in prod · 73 unified RPCs · Zero-gmx .edr/.xtc/.dmtj · -maxwarn 0 audit · RT-01..RT-22</text>
 
-  <!-- Core Bar -->
-  <rect x="36" y="220" width="828" height="72" rx="12" fill="#111c33" stroke="url(#accentD)" stroke-width="1.5"/>
-  <text x="58" y="248" fill="#f8fafc" font-family="JetBrains Mono,Consolas,monospace" font-size="14" font-weight="700">crates/gmx-core (Pure Rust · 17k+ LOC · MIT)</text>
-  <text x="58" y="272" fill="#cbd5e1" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12.5">.edr ENX v1-v5 (0.388 ms)  ·  .xtc/.dmtj GMXF Stream (0.057 ms/frame)  ·  #ifdef Topology Linter  ·  GPU AutoTuner  ·  GROMACS + DynaMol</text>
+  <!-- Connectors Tier 1 -> Tier 2 -->
+  <path d="M250 118 L250 134 L170 134 L170 148" fill="none" stroke="#38BDF8" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#arrD)"/>
+  <path d="M450 118 L450 148" fill="none" stroke="#38BDF8" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#arrD)"/>
+  <path d="M650 118 L650 134 L730 134 L730 148" fill="none" stroke="#38BDF8" stroke-width="1.4" stroke-opacity="0.75" marker-end="url(#arrD)"/>
+
+  <!-- Tier 2: Three Synchronized Surfaces -->
+  <rect x="38" y="150" width="264" height="82" rx="11" fill="#0F1B2E" stroke="#334155" stroke-width="1.2"/>
+  <text x="56" y="173" fill="#38BDF8" font-family="JetBrains Mono, Consolas, monospace" font-size="10.8" font-weight="700">DESKTOP · TAURI 2</text>
+  <text x="56" y="196" fill="#F8FAFC" font-family="Inter, Arial, Helvetica, sans-serif" font-size="15" font-weight="700">3.60 MB Native App</text>
+  <text x="56" y="216" fill="#94A3B8" font-family="Inter, Arial, Helvetica, sans-serif" font-size="11.2">2D FEL · H-Bond · RMSF · FEP · WHAM</text>
+
+  <rect x="318" y="150" width="264" height="82" rx="11" fill="#0F1B2E" stroke="#334155" stroke-width="1.2"/>
+  <text x="336" y="173" fill="#10B981" font-family="JetBrains Mono, Consolas, monospace" font-size="10.8" font-weight="700">REMOTE HPC · SSH TUNNEL</text>
+  <text x="336" y="196" fill="#F8FAFC" font-family="Inter, Arial, Helvetica, sans-serif" font-size="15" font-weight="700">Zero-Download Daemon</text>
+  <text x="336" y="216" fill="#94A3B8" font-family="Inter, Arial, Helvetica, sans-serif" font-size="11.2">Stream 20 GB .xtc/.edr · 256-bit Token</text>
+
+  <rect x="598" y="150" width="264" height="82" rx="11" fill="#0F1B2E" stroke="#334155" stroke-width="1.2"/>
+  <text x="616" y="173" fill="#F59E0B" font-family="JetBrains Mono, Consolas, monospace" font-size="10.8" font-weight="700">AI AGENTS · STDIO MCP</text>
+  <text x="616" y="196" fill="#F8FAFC" font-family="Inter, Arial, Helvetica, sans-serif" font-size="15" font-weight="700">22-Tool Rust MCP Server</text>
+  <text x="616" y="216" fill="#94A3B8" font-family="Inter, Arial, Helvetica, sans-serif" font-size="11.2">Claude · Codex · Cursor · HITL Diff</text>
+
+  <!-- Connectors Tier 2 -> Tier 3 -->
+  <path d="M170 232 L170 245 L250 245 L250 255" fill="none" stroke="#10B981" stroke-width="1.3" stroke-opacity="0.75" marker-end="url(#arrGD)"/>
+  <path d="M450 232 L450 255" fill="none" stroke="#10B981" stroke-width="1.3" stroke-opacity="0.75" marker-end="url(#arrGD)"/>
+  <path d="M730 232 L730 245 L650 245 L650 255" fill="none" stroke="#10B981" stroke-width="1.3" stroke-opacity="0.75" marker-end="url(#arrGD)"/>
+
+  <!-- Tier 3: Ecosystem Handoff -->
+  <rect x="38" y="257" width="824" height="42" rx="10" fill="#091D1A" stroke="#10B981" stroke-width="1.15" stroke-opacity="0.7"/>
+  <text x="450" y="274" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="9.8" font-weight="700" letter-spacing="1.2" fill="#34D399">ENGINES &amp; ECOSYSTEM HANDOFF</text>
+  <text x="450" y="290" text-anchor="middle" font-family="Inter, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="600" fill="#D1FAE5">GROMACS · DynaMol · Slurm/PBS/SGE  |  MolForge (provenance) · WaveCraft (ecofig.style.v1) · MolNova (600 DPI 3D)</text>
 </svg>

@@ -74,15 +74,12 @@ export const StudioHeader: React.FC<StudioHeaderProps> = ({
       {/* Brand + Workspace Picker */}
       <div className="flex items-center gap-2 min-w-0">
         <div className="flex items-center gap-2 shrink-0">
-          <div
-            className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-xs tracking-tight"
-            style={{
-              backgroundColor: "var(--accent)",
-              color: "var(--text-inverse)",
-            }}
-          >
-            DM
-          </div>
+          <img
+            src="./favicon.svg"
+            alt="DynaMol-Studio"
+            className="w-7 h-7 rounded-lg shrink-0 select-none"
+            draggable={false}
+          />
           <span className="font-semibold text-[13px] tracking-tight hidden sm:inline">
             DynaMol-Studio
           </span>

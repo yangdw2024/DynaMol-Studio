@@ -8,6 +8,7 @@ on:
       - "site/**"
       - "docs/images/**"
       - "docs/assets/**"
+      - "public/**"
       - "SKILL.md"
       - "index.html"
       - "package.json"

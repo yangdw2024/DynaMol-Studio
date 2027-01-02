@@ -1,25 +1,98 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>DynaMol-Studio · 3.56 MB Native GROMACS Workbench, Zero-Download HPC Daemon &amp; 22-Tool Rust MCP</title>
-  <meta name="description" content="3.56 MB native GROMACS + DynaMol molecular dynamics desktop workbench, zero-download SSH-tunneled HPC trajectory streamer, pure-Rust .edr/.xtc engine, and 22-tool MCP server." />
+  <title>DynaMol-Studio · 3.60 MB Native GROMACS Workbench, Zero-Download HPC Daemon &amp; 22-Tool Rust MCP (v0.7.0)</title>
+  <meta name="description" content="3.60 MB native GROMACS + DynaMol molecular dynamics desktop workbench, zero-download SSH-tunneled HPC trajectory streamer, pure-Rust .edr/.xtc engine, and 22-tool MCP server." />
+  <meta name="theme-color" content="#050807" id="themeColorMeta" />
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="icon" type="image/x-icon" href="assets/favicon.ico" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
+
+  <!-- Open Graph / Twitter Card -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="DynaMol-Studio · 3.60 MB Native GROMACS Workbench &amp; 22-Tool Rust MCP (v0.7.0)" />
+  <meta property="og:description" content="Inspect remote HPC .edr energies and .xtc/.dmtj trajectories with zero downloads, enforce -maxwarn 0 audit trails, export 600 DPI figures, and connect AI agents via 22 hardened Rust MCP tools." />
+  <meta property="og:url" content="https://yangdw2024.github.io/DynaMol-Studio/" />
+  <meta property="og:image" content="https://yangdw2024.github.io/DynaMol-Studio/assets/og-image-en.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="DynaMol-Studio · Pure-Rust MD Workbench (v0.7.0)" />
+  <meta name="twitter:description" content="3.60 MB Tauri 2 workbench, zero-download SSH HPC daemon &amp; 22-tool Rust MCP server." />
+  <meta name="twitter:image" content="https://yangdw2024.github.io/DynaMol-Studio/assets/og-image-en.jpg" />
+
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem("dynamol-site-theme");
+        if (t === "light" || t === "dark") {
+          document.documentElement.setAttribute("data-theme", t);
+          var m = document.getElementById("themeColorMeta");
+          if (m) m.setAttribute("content", t === "dark" ? "#050807" : "#f8fafc");
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <style>
-    :root {
+    :root,
+    [data-theme="dark"] {
+      --bg: #050807;
+      --bg-grad-a: rgba(56, 189, 248, 0.11);
+      --bg-grad-b: rgba(16, 185, 129, 0.10);
+      --grid-line: rgba(148, 163, 184, 0.055);
+      --header-bg: rgba(5, 8, 7, 0.84);
+      --surface: #0b1220;
+      --surface-muted: #111c2e;
+      --ink: #f8fafc;
+      --ink-muted: #cbd5e1;
+      --ink-subtle: #94a3b8;
+      --border: #1e293b;
+      --border-strong: #334155;
+      --primary: #38bdf8;
+      --primary-hover: #7dd3fc;
+      --primary-ink: #04111d;
+      --primary-soft: rgba(56, 189, 248, 0.13);
+      --primary-col: rgba(56, 189, 248, 0.07);
+      --green: #34d399;
+      --green-soft: rgba(16, 185, 129, 0.15);
+      --amber: #fbbf24;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --term-bg: #030712;
+      --term-header: #0b1220;
+      --term-border: #1e293b;
+      --term-text: #e2e8f0;
+      --honesty-bg: rgba(245, 158, 11, 0.09);
+      --honesty-border: rgba(245, 158, 11, 0.38);
+      --honesty-ink: #fde68a;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 14px 36px -12px rgba(0, 0, 0, 0.55);
+      --shadow-lg: 0 28px 72px -18px rgba(0, 0, 0, 0.72);
+      --accent-bar: linear-gradient(90deg, #38bdf8, #10b981, #f59e0b);
+      --hero-title-grad: linear-gradient(120deg, #ffffff 0%, #e0f2fe 54%, #a7f3d0 100%);
+      --radius: 14px;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    [data-theme="light"] {
       --bg: #f8fafc;
+      --bg-grad-a: rgba(37, 99, 235, 0.06);
+      --bg-grad-b: rgba(5, 150, 105, 0.06);
+      --grid-line: rgba(15, 23, 42, 0.035);
+      --header-bg: rgba(248, 250, 252, 0.88);
       --surface: #ffffff;
       --surface-muted: #f1f5f9;
-      --surface-elevated: #ffffff;
       --ink: #0f172a;
       --ink-muted: #475569;
       --ink-subtle: #64748b;
       --border: #e2e8f0;
       --border-strong: #cbd5e1;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --primary-soft: rgba(37, 99, 235, 0.08);
-      --primary-col: rgba(37, 99, 235, 0.045);
+      --primary: #0284c7;
+      --primary-hover: #0369a1;
+      --primary-ink: #ffffff;
+      --primary-soft: rgba(2, 132, 199, 0.09);
+      --primary-col: rgba(2, 132, 199, 0.045);
       --green: #059669;
       --green-soft: rgba(5, 150, 105, 0.11);
       --amber: #b45309;
@@ -31,12 +104,10 @@
       --honesty-bg: #fffbeb;
       --honesty-border: #fde68a;
       --honesty-ink: #78350f;
-      --radius: 14px;
       --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
       --shadow-md: 0 10px 30px -10px rgba(15, 23, 42, 0.10);
-      --shadow-lg: 0 24px 64px -18px rgba(15, 23, 42, 0.18);
-      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --shadow-lg: 0 24px 64px -18px rgba(15, 23, 42, 0.16);
+      --hero-title-grad: linear-gradient(120deg, #0f172a 0%, #0369a1 58%, #047857 100%);
     }
 
     * { box-sizing: border-box; }
@@ -47,16 +118,19 @@
       color: var(--ink);
       background-color: var(--bg);
       background-image:
-        linear-gradient(to right, rgba(15, 23, 42, 0.032) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(15, 23, 42, 0.032) 1px, transparent 1px);
-      background-size: 32px 32px;
+        radial-gradient(ellipse 80% 420px at 50% 0%, var(--bg-grad-a), transparent 70%),
+        radial-gradient(ellipse 50% 340px at 85% 18%, var(--bg-grad-b), transparent 72%),
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 34px 34px, 34px 34px;
       line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
+      -webkit-font-smoothing: auto;
+      transition: background-color 0.2s ease, color 0.2s ease;
     }
     a { color: inherit; text-decoration: none; }
     code {
       font-family: var(--font-mono);
-      font-size: 0.88em;
+      font-size: 0.87em;
       background: var(--surface-muted);
       border: 1px solid var(--border);
       padding: 1px 5px;
@@ -65,21 +139,33 @@
     }
     .container { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
 
+    /* Dual-theme SVG switching */
+    [data-theme="dark"] .svg-light { display: none; }
+    [data-theme="dark"] .svg-dark { display: block; }
+    [data-theme="light"] .svg-dark { display: none; }
+    [data-theme="light"] .svg-light { display: block; }
+
     /* Header */
     header {
       position: sticky;
       top: 0;
       z-index: 40;
-      background: rgba(248, 250, 252, 0.88);
+      background: var(--header-bg);
       backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
     }
+    .nav-accent {
+      height: 2px;
+      width: 100%;
+      background: var(--accent-bar);
+      opacity: 0.9;
+    }
     .nav-inner {
-      height: 64px;
+      height: 62px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 14px;
     }
     .brand {
       display: flex;
@@ -89,6 +175,7 @@
       font-size: 15.5px;
       letter-spacing: -0.015em;
     }
+    .brand img { border-radius: 7px; display: block; }
     .badge {
       font-family: var(--font-mono);
       font-size: 11px;
@@ -97,50 +184,51 @@
       border-radius: 999px;
       background: var(--primary-soft);
       color: var(--primary);
-      border: 1px solid rgba(37, 99, 235, 0.22);
+      border: 1px solid rgba(56, 189, 248, 0.30);
     }
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 22px;
-      font-size: 14px;
+      gap: 20px;
+      font-size: 13.5px;
       color: var(--ink-muted);
       font-weight: 500;
     }
-    .nav-links a:hover { color: var(--ink); }
-    .nav-actions { display: flex; align-items: center; gap: 8px; }
+    .nav-links a:hover { color: var(--primary); }
+    .nav-actions { display: flex; align-items: center; gap: 7px; }
     .btn-ghost {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 6px;
-      padding: 7px 12px;
-      font-size: 13px;
+      padding: 6px 11px;
+      font-size: 12.5px;
       font-weight: 600;
       border-radius: 9px;
       border: 1px solid var(--border-strong);
       background: var(--surface);
       cursor: pointer;
       color: var(--ink);
-      transition: background 0.15s, border-color 0.15s;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
-    .btn-ghost:hover { background: var(--surface-muted); border-color: var(--ink); }
+    .btn-ghost:hover { background: var(--surface-muted); border-color: var(--primary); color: var(--primary); }
 
-    /* Sections & anchor offset */
-    section[id] { scroll-margin-top: 82px; }
-    section { padding: 60px 0; }
-    .sec-head { margin-bottom: 28px; }
+    /* Sections */
+    section[id] { scroll-margin-top: 84px; }
+    section { padding: 58px 0; }
+    .sec-head { margin-bottom: 26px; }
     .sec-kicker {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 700;
-      letter-spacing: 0.08em;
-      color: var(--primary);
+      letter-spacing: 0.10em;
+      color: var(--green);
       text-transform: uppercase;
       margin-bottom: 8px;
     }
     h2 {
       margin: 0 0 10px;
-      font-size: clamp(24px, 3vw, 34px);
+      font-size: clamp(24px, 3vw, 33px);
       letter-spacing: -0.025em;
       font-weight: 800;
       line-height: 1.2;
@@ -148,12 +236,19 @@
     .sec-sub {
       margin: 0;
       color: var(--ink-muted);
-      max-width: 760px;
+      max-width: 780px;
       font-size: 15.5px;
     }
 
     /* Hero */
-    .hero { padding: 56px 0 40px; text-align: center; }
+    .hero { padding: 50px 0 38px; text-align: center; }
+    .hero-icon-badge {
+      width: 76px;
+      height: 76px;
+      margin: 0 auto 18px;
+      display: block;
+      filter: drop-shadow(0 16px 32px rgba(16, 185, 129, 0.25));
+    }
     .pill {
       display: inline-flex;
       align-items: center;
@@ -173,19 +268,22 @@
       height: 8px;
       border-radius: 50%;
       background: var(--green);
-      box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.2);
+      box-shadow: 0 0 0 3px var(--green-soft);
       flex-shrink: 0;
     }
     h1 {
       margin: 0 auto 16px;
-      max-width: 900px;
-      font-size: clamp(32px, 4.6vw, 52px);
+      max-width: 920px;
+      font-size: clamp(32px, 4.7vw, 52px);
       line-height: 1.1;
       letter-spacing: -0.03em;
       font-weight: 800;
+      background: var(--hero-title-grad);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
     }
     .hero-sub {
-      margin: 0 auto 28px;
+      margin: 0 auto 26px;
       max-width: 760px;
       font-size: 16.5px;
       color: var(--ink-muted);
@@ -194,8 +292,8 @@
       display: flex;
       justify-content: center;
       flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 22px;
+      gap: 11px;
+      margin-bottom: 20px;
     }
     .btn-primary {
       display: inline-flex;
@@ -204,10 +302,10 @@
       padding: 12px 22px;
       border-radius: 11px;
       background: var(--primary);
-      color: #fff;
-      font-size: 15px;
-      font-weight: 600;
-      box-shadow: 0 8px 20px -6px rgba(37, 99, 235, 0.5);
+      color: var(--primary-ink);
+      font-size: 14.5px;
+      font-weight: 700;
+      box-shadow: 0 8px 22px -6px rgba(56, 189, 248, 0.45);
       transition: background 0.15s, transform 0.15s;
     }
     .btn-primary:hover { background: var(--primary-hover); transform: translateY(-1px); }
@@ -219,18 +317,18 @@
       border-radius: 11px;
       background: var(--surface);
       border: 1px solid var(--border-strong);
-      font-size: 14.5px;
+      font-size: 14px;
       font-weight: 600;
-      transition: background 0.15s, border-color 0.15s;
+      transition: background 0.15s, border-color 0.15s, color 0.15s;
     }
-    .btn-secondary:hover { background: var(--surface-muted); border-color: var(--ink); }
+    .btn-secondary:hover { background: var(--surface-muted); border-color: var(--primary); color: var(--primary); }
 
     .dl-strip {
       display: flex;
       justify-content: center;
       flex-wrap: wrap;
       gap: 8px;
-      margin: 0 auto 36px;
+      margin: 0 auto 30px;
       font-size: 12.5px;
       color: var(--ink-muted);
     }
@@ -252,10 +350,55 @@
     }
     .dl-chip:hover { border-color: var(--primary); color: var(--primary); }
 
+    /* Stat Strip */
+    .stat-strip {
+      max-width: 960px;
+      margin: 0 auto 30px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      text-align: center;
+      box-shadow: var(--shadow-sm);
+    }
+    .stat-num {
+      font-family: var(--font-mono);
+      font-size: 21px;
+      font-weight: 800;
+      color: var(--primary);
+      line-height: 1.2;
+    }
+    .stat-num.green { color: var(--green); }
+    .stat-num.amber { color: var(--amber); }
+    .stat-lbl {
+      font-size: 12px;
+      color: var(--ink-subtle);
+      margin-top: 3px;
+    }
+
+    /* SVG Showcase Frames */
+    .svg-frame {
+      max-width: 960px;
+      margin: 0 auto;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: var(--shadow-md);
+    }
+    .svg-frame img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
     /* Hero Preview Frame */
     .preview-frame {
       max-width: 960px;
-      margin: 0 auto 32px;
+      margin: 0 auto 28px;
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: 16px;
@@ -271,17 +414,12 @@
       padding: 10px 16px;
       background: var(--surface-muted);
       border-bottom: 1px solid var(--border);
-      font-size: 12.5px;
+      font-size: 12px;
       color: var(--ink-muted);
       font-family: var(--font-mono);
     }
     .preview-bar-left { display: flex; align-items: center; gap: 10px; }
-    .preview-frame img {
-      display: block;
-      width: 100%;
-      height: auto;
-      background: #0f172a;
-    }
+    .preview-frame img { display: block; width: 100%; height: auto; background: #0f172a; }
 
     /* Terminal Quick-Start Box */
     .ai-box {
@@ -305,12 +443,7 @@
       background: var(--term-header);
       border-bottom: 1px solid var(--term-border);
     }
-    .term-header-left {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 14px;
-    }
+    .term-header-left { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; }
     .term-dots { display: flex; align-items: center; gap: 7px; }
     .term-dots span { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
     .dot-r { background: #ef4444; }
@@ -330,9 +463,9 @@
     }
     .term-tab:hover { color: #e2e8f0; }
     .term-tab.active {
-      background: rgba(37, 99, 235, 0.28);
-      border-color: rgba(56, 189, 248, 0.45);
-      color: #fff;
+      background: rgba(56, 189, 248, 0.22);
+      border-color: rgba(56, 189, 248, 0.5);
+      color: #f8fafc;
     }
     .copy-btn {
       padding: 5px 12px;
@@ -355,11 +488,7 @@
       line-height: 1.65;
       overflow-x: auto;
     }
-    .term-code pre {
-      margin: 0;
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
+    .term-code pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
 
     /* Benchmarks */
     .bench-card {
@@ -415,7 +544,7 @@
     .bench-fill {
       height: 100%;
       border-radius: 999px;
-      background: linear-gradient(90deg, #059669, #2563eb);
+      background: linear-gradient(90deg, #10b981, #38bdf8);
     }
     .bench-val {
       font-family: var(--font-mono);
@@ -436,11 +565,7 @@
     }
 
     /* Features Grid */
-    .grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
-    }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
     .card {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -449,9 +574,9 @@
       box-shadow: var(--shadow-sm);
       display: flex;
       flex-direction: column;
-      transition: border-color 0.15s, box-shadow 0.15s;
+      transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
     }
-    .card:hover { border-color: var(--border-strong); box-shadow: var(--shadow-md); }
+    .card:hover { border-color: var(--primary); box-shadow: var(--shadow-md); transform: translateY(-2px); }
     .card-tag {
       align-self: flex-start;
       font-family: var(--font-mono);
@@ -474,14 +599,8 @@
       border-radius: var(--radius);
       box-shadow: var(--shadow-sm);
     }
-    table.cmp-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13.5px;
-      min-width: 760px;
-    }
-    table.cmp-table th,
-    table.cmp-table td {
+    table.cmp-table { width: 100%; border-collapse: collapse; font-size: 13.5px; min-width: 760px; }
+    table.cmp-table th, table.cmp-table td {
       padding: 13px 16px;
       border-bottom: 1px solid var(--border);
       text-align: left;
@@ -494,26 +613,15 @@
       font-size: 13px;
       white-space: nowrap;
     }
-    table.cmp-table th.col-ours,
-    table.cmp-table td.col-ours {
+    table.cmp-table th.col-ours, table.cmp-table td.col-ours {
       background: var(--primary-col);
-      border-left: 1px solid rgba(37, 99, 235, 0.16);
-      border-right: 1px solid rgba(37, 99, 235, 0.16);
+      border-left: 1px solid rgba(56, 189, 248, 0.22);
+      border-right: 1px solid rgba(56, 189, 248, 0.22);
     }
-    table.cmp-table thead th.col-ours {
-      background: rgba(37, 99, 235, 0.10);
-      color: var(--primary);
-    }
+    table.cmp-table thead th.col-ours { background: var(--primary-soft); color: var(--primary); }
     table.cmp-table tbody tr:last-child td { border-bottom: none; }
     table.cmp-table tbody td:first-child { font-weight: 600; color: var(--ink); }
-
-    .st {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font-weight: 600;
-      line-height: 1.35;
-    }
+    .st { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; line-height: 1.35; }
     .st-yes { color: var(--green); }
     .st-star {
       color: var(--primary);
@@ -525,12 +633,8 @@
     .st-part { color: var(--amber); font-weight: 500; }
     .st-no { color: var(--ink-subtle); font-weight: 400; }
 
-    /* Gallery (strict 3x2 on desktop, zero orphan row) */
-    .gallery {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 18px;
-    }
+    /* Gallery */
+    .gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
     .shot {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -544,11 +648,7 @@
       color: inherit;
       transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
     }
-    .shot:hover {
-      transform: translateY(-2px);
-      border-color: var(--primary);
-      box-shadow: var(--shadow-md);
-    }
+    .shot:hover { transform: translateY(-2px); border-color: var(--primary); box-shadow: var(--shadow-md); }
     .shot img {
       width: 100%;
       aspect-ratio: 16 / 10;
@@ -570,13 +670,13 @@
     }
     .shot-zoom { font-size: 11.5px; color: var(--ink-subtle); font-family: var(--font-mono); }
 
-    /* Lightbox Modal */
+    /* Lightbox */
     .lightbox {
       position: fixed;
       inset: 0;
       z-index: 100;
-      background: rgba(15, 23, 42, 0.86);
-      backdrop-filter: blur(6px);
+      background: rgba(2, 6, 23, 0.88);
+      backdrop-filter: blur(8px);
       display: none;
       align-items: center;
       justify-content: center;
@@ -588,11 +688,11 @@
       max-height: 92vh;
       display: flex;
       flex-direction: column;
-      background: #0f172a;
+      background: #0b1220;
       border: 1px solid #334155;
       border-radius: 14px;
       overflow: hidden;
-      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.55);
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.65);
     }
     .lightbox-bar {
       display: flex;
@@ -616,18 +716,8 @@
       cursor: pointer;
     }
     .lightbox-btn:hover { background: #334155; }
-    .lightbox-img-wrap {
-      overflow: auto;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #020617;
-    }
-    .lightbox-img-wrap img {
-      max-width: 100%;
-      max-height: calc(92vh - 52px);
-      display: block;
-    }
+    .lightbox-img-wrap { overflow: auto; display: flex; align-items: center; justify-content: center; background: #020617; }
+    .lightbox-img-wrap img { max-width: 100%; max-height: calc(92vh - 52px); display: block; }
 
     /* FAQ */
     details.faq {
@@ -649,13 +739,7 @@
       gap: 12px;
     }
     details.faq summary::-webkit-details-marker { display: none; }
-    details.faq summary::after {
-      content: "+";
-      font-family: var(--font-mono);
-      font-size: 18px;
-      color: var(--ink-subtle);
-      flex-shrink: 0;
-    }
+    details.faq summary::after { content: "+"; font-family: var(--font-mono); font-size: 18px; color: var(--ink-subtle); flex-shrink: 0; }
     details.faq[open] summary::after { content: "−"; color: var(--primary); }
     details.faq p { margin: 10px 0 0; font-size: 14px; color: var(--ink-muted); }
 
@@ -669,7 +753,7 @@
       font-size: 13.5px;
       color: var(--honesty-ink);
     }
-    .honesty code { background: rgba(255, 255, 255, 0.7); border-color: #fcd34d; color: #78350f; }
+    .honesty code { background: rgba(245, 158, 11, 0.14); border-color: var(--honesty-border); color: var(--honesty-ink); }
 
     footer {
       margin-top: 40px;
@@ -685,6 +769,7 @@
 
     @media (max-width: 960px) {
       .grid-3, .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .bench-row { grid-template-columns: 240px 1fr 90px; }
       .bench-axis { padding-left: 256px; padding-right: 106px; }
     }
@@ -700,20 +785,23 @@
 </head>
 <body>
   <header>
+    <div class="nav-accent"></div>
     <div class="container nav-inner">
       <a class="brand" href="#">
-        <img src="assets/logo.png" width="26" height="26" alt="DynaMol-Studio" onerror="this.style.display='none'" />
+        <img src="assets/icon-256.png" width="28" height="28" alt="DynaMol-Studio" />
         <span>DynaMol-Studio</span>
         <span class="badge">v0.7.0</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a href="#architecture" data-i18n="nav_arch">Architecture</a>
         <a href="#benchmarks" data-i18n="nav_bench">Benchmarks</a>
-        <a href="#features" data-i18n="nav_feat">Features</a>
+        <a href="#capabilities" data-i18n="nav_cap">Capabilities</a>
         <a href="#compare" data-i18n="nav_cmp">Compare</a>
         <a href="#gallery" data-i18n="nav_gal">Gallery</a>
         <a href="#faq" data-i18n="nav_faq">FAQ</a>
       </nav>
       <div class="nav-actions">
+        <button class="btn-ghost" id="themeBtn" type="button" aria-label="Toggle color theme" title="Toggle Dark/Light Theme">☀</button>
         <button class="btn-ghost" id="langBtn" type="button" aria-label="Switch language">中文</button>
         <a class="btn-ghost" href="sandbox/" data-i18n="nav_sandbox">Live Sandbox</a>
         <a class="btn-ghost" href="https://github.com/yangdw2024/DynaMol-Studio" target="_blank" rel="noopener">GitHub</a>
@@ -723,11 +811,12 @@
 
   <main class="container">
     <section class="hero">
+      <img class="hero-icon-badge" src="assets/icon-256.png" alt="DynaMol-Studio" />
       <div class="pill">
         <span class="pill-dot"></span>
         <span data-i18n="hero_pill">Pure-Rust Core · 0 .unwrap() · RT-01..RT-22 Hardened · 3-OS Green CI</span>
       </div>
-      <h1 data-i18n="hero_h1">3.56 MB native GROMACS workbench, in desktop, browser &amp; MCP.</h1>
+      <h1 data-i18n="hero_h1">3.60 MB native GROMACS workbench, in desktop, browser &amp; MCP.</h1>
       <p class="hero-sub" data-i18n-html="hero_sub">
         Inspect remote HPC <code>.edr</code> energies and <code>.xtc</code>/<code>.dmtj</code> trajectories with zero downloads, enforce <code>-maxwarn 0</code> audit trails, export 600 DPI ACS/Nature figures, and connect AI agents via 22 hardened Rust MCP tools.
       </p>
@@ -738,11 +827,31 @@
       </div>
 
       <div class="dl-strip">
-        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_x64-setup.exe">Windows x64 <span>.exe</span></a>
-        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_aarch64.dmg">macOS arm64 <span>.dmg</span></a>
-        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_x64.dmg">macOS x64 <span>.dmg</span></a>
-        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_amd64.deb">Linux <span>.deb</span></a>
+        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_x64-setup.exe">Windows x64 <span>3.60 MB</span></a>
+        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_aarch64.dmg">macOS arm64 <span>6.71 MB</span></a>
+        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_x64.dmg">macOS x64 <span>6.87 MB</span></a>
+        <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/DynaMol-Studio_0.7.0_amd64.deb">Linux .deb <span>6.57 MB</span></a>
+        <a class="dl-chip" href="https://crates.io/crates/gmx-mcp" target="_blank" rel="noopener">crates.io <span>gmx-mcp</span></a>
         <a class="dl-chip" href="https://github.com/yangdw2024/DynaMol-Studio/releases/download/v0.7.0/SHA256SUMS.txt">SHA256SUMS <span data-i18n="dl_verified">Verified</span></a>
+      </div>
+
+      <div class="stat-strip">
+        <div class="stat-box">
+          <div class="stat-num">3.60 MB</div>
+          <div class="stat-lbl" data-i18n="s1">Windows Native Installer</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num green">73 RPCs</div>
+          <div class="stat-lbl" data-i18n="s2">Desktop / Daemon Parity</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num amber">22 Tools</div>
+          <div class="stat-lbl" data-i18n="s3">Sandboxed Rust MCP</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-num green">259 / 151 / 27</div>
+          <div class="stat-lbl" data-i18n="s4">Vitest / Rust / Python Tests</div>
+        </div>
       </div>
 
       <div class="preview-frame">
@@ -764,7 +873,7 @@
               <button class="term-tab active" data-tab="ai" data-i18n="tab_ai" type="button">Let My AI Install</button>
               <button class="term-tab" data-tab="mcp" data-i18n="tab_mcp" type="button">MCP Config</button>
               <button class="term-tab" data-tab="hpc" data-i18n="tab_hpc" type="button">Zero-Download HPC SSH</button>
-              <button class="term-tab" data-tab="bench" data-i18n="tab_bench" type="button">Run Benchmark</button>
+              <button class="term-tab" data-tab="cargo" data-i18n="tab_cargo" type="button">Cargo / Benchmark</button>
             </div>
           </div>
           <button class="copy-btn" id="copyBtn" type="button">Copy</button>
@@ -772,6 +881,18 @@
         <div class="term-code">
           <pre id="codeBlock"></pre>
         </div>
+      </div>
+    </section>
+
+    <section id="architecture">
+      <div class="sec-head">
+        <div class="sec-kicker" data-i18n="arch_kicker">UNIFIED PURE-RUST ARCHITECTURE</div>
+        <h2 data-i18n="arch_h2">One scientific core driving desktop, SSH daemon &amp; AI agents.</h2>
+        <p class="sec-sub" data-i18n="arch_sub">Zero logic drift across surfaces: all 73 commands execute through crates/gmx-core with strict sandboxing, 0 .unwrap() in production, and full OPV ecosystem handoff contracts.</p>
+      </div>
+      <div class="svg-frame">
+        <img class="svg-dark" src="assets/hero-dark.svg" alt="DynaMol-Studio v0.7.0 architecture diagram (dark)" loading="lazy" />
+        <img class="svg-light" src="assets/hero-light.svg" alt="DynaMol-Studio v0.7.0 architecture diagram (light)" loading="lazy" />
       </div>
     </section>
 
@@ -853,10 +974,15 @@
       </div>
     </section>
 
-    <section id="features">
+    <section id="capabilities">
       <div class="sec-head">
-        <div class="sec-kicker" data-i18n="feat_kicker">ONE CORE · THREE SURFACES</div>
-        <h2 data-i18n="feat_h2">Engineered for reproducible MD workflows, not fragile shell glue.</h2>
+        <div class="sec-kicker" data-i18n="cap_kicker">v0.7.0 SCIENTIFIC CAPABILITY MAP</div>
+        <h2 data-i18n="cap_h2">End-to-end coverage from complex prep to 600 DPI publication.</h2>
+        <p class="sec-sub" data-i18n="cap_sub">Four integrated pillars—including 2D Boltzmann FEL, H-bond/salt-bridge &amp; MM-PBSA decomposition, FEP gmx bar, Umbrella/WHAM, live 3D RMSF coloring, and HITL MCP diff workflows.</p>
+      </div>
+      <div class="svg-frame" style="margin-bottom: 24px;">
+        <img class="svg-dark" src="assets/capabilities-dark.svg" alt="DynaMol-Studio v0.7.0 capabilities matrix (dark)" loading="lazy" />
+        <img class="svg-light" src="assets/capabilities-light.svg" alt="DynaMol-Studio v0.7.0 capabilities matrix (light)" loading="lazy" />
       </div>
       <div class="grid-3">
         <div class="card">
@@ -872,22 +998,22 @@
         <div class="card">
           <span class="card-tag" data-i18n="f3_tag">-MAXWARN 0</span>
           <h3 data-i18n="f3_t">Scientific Audit Guardrails</h3>
-          <p data-i18n-html="f3_d">Pre-flight <code>#ifdef</code>/net-charge topology auditor, GPU <code>.mdp</code> performance doctor, Equilibration Gatekeeper, and <code>simulation_manifest.json</code>.</p>
+          <p data-i18n-html="f3_d">Pre-flight <code>#ifdef</code>/net-charge topology auditor, GPU <code>.mdp</code> performance doctor, complex prep wizard, and <code>simulation_manifest.json</code>.</p>
         </div>
         <div class="card">
           <span class="card-tag" data-i18n="f4_tag">600 DPI EXPORT</span>
-          <h3 data-i18n="f4_t">Publication 2D XVG &amp; EDR Plotting</h3>
-          <p data-i18n-html="f4_d">Decoupled white ACS/Nature canvases over 9 UI themes, Okabe-Ito colorblind-safe palettes, vector SVG, and LaTeX/Word three-line tables.</p>
+          <h3 data-i18n="f4_t">FEL, H-Bond &amp; Ensemble Plotting</h3>
+          <p data-i18n-html="f4_d">Decoupled white ACS/Nature canvases over 9 UI themes, 2D Boltzmann FEL, MM-PBSA residue decomposition, <code>Mean ± 1σ</code> overlay &amp; LaTeX/Word tables.</p>
         </div>
         <div class="card">
           <span class="card-tag" data-i18n="f5_tag">ZERO-OOM 3D</span>
           <h3 data-i18n="f5_t">Streaming 3Dmol WebGL Player</h3>
-          <p data-i18n-html="f5_d">72-byte <code>GMXF</code> binary frame streaming with in-place <code>Float32Array</code> hot-patching (up to ~100k atoms) and <code>molnova.scene.v1</code> handoff.</p>
+          <p data-i18n-html="f5_d">72-byte <code>GMXF</code> binary streaming with live B-factor/RMSF coloring, distance/angle/dihedral measures, and <code>molnova.scene.v1</code> handoff.</p>
         </div>
         <div class="card">
-          <span class="card-tag" data-i18n="f6_tag">DUAL-ENGINE</span>
-          <h3 data-i18n="f6_t">Standard GROMACS + OPV Profile</h3>
-          <p data-i18n-html="f6_d">1-click workspace switcher separates clean standard GROMACS workflows from DynaMol OPV thin-film evaporation &amp; provenance contracts.</p>
+          <span class="card-tag" data-i18n="f6_tag">ENHANCED MD</span>
+          <h3 data-i18n="f6_t">FEP, Umbrella/WHAM &amp; OPV Profile</h3>
+          <p data-i18n-html="f6_d">Dedicated wizards for λ-window <code>gmx bar</code>, Umbrella/SMD <code>gmx wham</code>, PLUMED MetaD/ABF, and 1-click Standard GROMACS / OPV profile switching.</p>
         </div>
       </div>
     </section>
@@ -912,7 +1038,7 @@
           <tbody>
             <tr>
               <td data-i18n="c1_cap">Native desktop installer</td>
-              <td class="col-ours"><span class="st st-yes" data-i18n="c1_ours">✓ 3.56–6.81 MB (Tauri 2)</span></td>
+              <td class="col-ours"><span class="st st-yes" data-i18n="c1_ours">✓ 3.60–6.87 MB (Tauri 2)</span></td>
               <td><span class="st st-part" data-i18n="c1_vmd">100–500+ MB</span></td>
               <td><span class="st st-no" data-i18n="c1_cg">Web only</span></td>
               <td><span class="st st-no" data-i18n="c1_py">None (CLI only)</span></td>
@@ -1016,7 +1142,7 @@
       </details>
       <details class="faq">
         <summary data-i18n="q2_t">How is the headless HPC daemon secured on multi-user login nodes?</summary>
-        <p data-i18n-html="q2_a"><code>gmx-studio-daemon</code> binds to <code>127.0.0.1</code> by default, generates a mandatory 256-bit OS CSPRNG Bearer token on startup, enforces <code>--workspace-root</code> anti-symlink sandboxing across all RPC handlers, rejects HTTP smuggling headers, and blocks <code>LD_PRELOAD</code>/<code>DYLD_INSERT_LIBRARIES</code> injection (audited in <code>FAILURE_LEDGER.md</code> RT-01..RT-22).</p>
+        <p data-i18n-html="q2_a"><code>gmx-studio-daemon</code> binds to <code>127.0.0.1</code> by default, generates a mandatory 256-bit OS CSPRNG Bearer token on startup (or reads <code>GMX_STUDIO_TOKEN</code>), enforces <code>--workspace-root</code> anti-symlink sandboxing across all RPC handlers, rejects HTTP smuggling headers, and blocks <code>LD_PRELOAD</code>/<code>DYLD_INSERT_LIBRARIES</code> injection (audited in <code>FAILURE_LEDGER.md</code> RT-01..RT-22).</p>
       </details>
       <details class="faq">
         <summary data-i18n="q3_t">I only run standard biomolecular GROMACS—will OPV panels clutter my UI?</summary>
@@ -1037,13 +1163,15 @@
     <div class="container">
       <div data-i18n-html="footer_links">
         Licensed under <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a> ·
+        <a href="https://crates.io/crates/gmx-core" target="_blank" rel="noopener">crates.io/gmx-core</a> ·
+        <a href="https://crates.io/crates/gmx-mcp" target="_blank" rel="noopener">crates.io/gmx-mcp</a> ·
         <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> ·
-        <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener">Third-Party Licenses</a> ·
         <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/FAILURE_LEDGER.md" target="_blank" rel="noopener">Red-Team Ledger</a> ·
-        <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/paper/paper.md" target="_blank" rel="noopener">JOSS Paper Draft</a> ·
+        <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/paper/paper.md" target="_blank" rel="noopener">JOSS Draft</a> ·
+        Part of the <a href="https://yangdw2024.github.io/CalChem/" target="_blank" rel="noopener">CalChem</a> &amp; OPV research toolchain ·
         Not affiliated with the GROMACS development team.
       </div>
-      <div>Copyright © 2024–2026 <a href="https://github.com/yangdw2024" target="_blank" rel="noopener">yangdw2024</a></div>
+      <div>Copyright © 2024–2027 <a href="https://github.com/yangdw2024" target="_blank" rel="noopener">yangdw2024</a></div>
     </div>
   </footer>
 
@@ -1068,8 +1196,8 @@
     const SNIPPETS = {
       ai: "Read https://yangdw2024.github.io/DynaMol-Studio/SKILL.md and configure DynaMol-Studio MCP on this machine",
       mcp: '{\n  "mcpServers": {\n    "dynamol-studio": {\n      "command": "npx",\n      "args": ["-y", "@yangdw2024/gromacs-studio"]\n    }\n  }\n}',
-      hpc: "# 1. On remote HPC node (prints 256-bit CSPRNG Bearer token to stderr)\n./gmx-studio-daemon --bind 127.0.0.1:18430 --workspace-root ~/md_runs\n\n# 2. On local laptop (zero-download .xtc/.edr streaming)\nssh -N -L 18430:127.0.0.1:18430 user@hpc-login-node",
-      bench: "git clone https://github.com/yangdw2024/DynaMol-Studio.git\ncd DynaMol-Studio\ncargo run --release -p gmx-core --example bench_core"
+      hpc: "# 1. On remote HPC node (prints 256-bit CSPRNG Bearer token to stderr)\n./gmx-studio-daemon --host 127.0.0.1 --port 18430 --workspace-root ~/md_runs\n\n# 2. On local laptop (zero-download .xtc/.edr streaming)\nssh -N -L 18430:127.0.0.1:18430 user@hpc-login-node",
+      cargo: "# Install standalone MCP + daemon from crates.io\ncargo install gmx-mcp\n\n# Or reproduce pure-Rust core benchmarks locally\ngit clone https://github.com/yangdw2024/DynaMol-Studio.git && cd DynaMol-Studio\ncargo run --release -p gmx-core --example bench_core"
     };
 
     const GALLERY_ITEMS = [
@@ -1083,28 +1211,37 @@
 
     const I18N = {
       en: {
-        page_title: "DynaMol-Studio · 3.56 MB Native GROMACS Workbench, Zero-Download HPC Daemon & 22-Tool Rust MCP",
+        page_title: "DynaMol-Studio · 3.60 MB Native GROMACS Workbench, Zero-Download HPC Daemon & 22-Tool Rust MCP (v0.7.0)",
+        nav_arch: "Architecture",
         nav_bench: "Benchmarks",
-        nav_feat: "Features",
+        nav_cap: "Capabilities",
         nav_cmp: "Compare",
         nav_gal: "Gallery",
         nav_faq: "FAQ",
         nav_sandbox: "Live Sandbox",
         hero_pill: "Pure-Rust Core · 0 .unwrap() · RT-01..RT-22 Hardened · 3-OS Green CI",
-        hero_h1: "3.56 MB native GROMACS workbench, in desktop, browser & MCP.",
+        hero_h1: "3.60 MB native GROMACS workbench, in desktop, browser & MCP.",
         hero_sub: "Inspect remote HPC <code>.edr</code> energies and <code>.xtc</code>/<code>.dmtj</code> trajectories with zero downloads, enforce <code>-maxwarn 0</code> audit trails, export 600 DPI ACS/Nature figures, and connect AI agents via 22 hardened Rust MCP tools.",
         cta_sandbox: "Launch Live Browser Sandbox →",
         cta_dl: "Download v0.7.0",
         cta_skill: "Agent SKILL.md",
         dl_verified: "Verified",
+        s1: "Windows Native Installer",
+        s2: "Desktop / Daemon Parity",
+        s3: "Sandboxed Rust MCP",
+        s4: "Vitest / Rust / Python Tests",
         preview_title: "DynaMol-Studio v0.7.0 · Dockview Workbench Walkthrough",
         preview_try: "Try Interactive Sandbox →",
         tab_ai: "Let My AI Install",
         tab_mcp: "MCP Config",
         tab_hpc: "Zero-Download HPC SSH",
-        tab_bench: "Run Benchmark",
+        tab_cargo: "Cargo / Benchmark",
         copy_idle: "Copy",
         copy_done: "Copied ✓",
+
+        arch_kicker: "UNIFIED PURE-RUST ARCHITECTURE",
+        arch_h2: "One scientific core driving desktop, SSH daemon & AI agents.",
+        arch_sub: "Zero logic drift across surfaces: all 73 commands execute through crates/gmx-core with strict sandboxing, 0 .unwrap() in production, and full OPV ecosystem handoff contracts.",
 
         bench_kicker: "REPRODUCIBLE CORE BENCHMARKS",
         bench_h2: "Sub-4 ms pure-Rust binary parsing—well within a single 60 FPS frame.",
@@ -1124,8 +1261,9 @@
         b6_t: "Incremental md.log Telemetry",
         b6_f: "1,000 energy blocks (~10k lines, 289.1 KiB)",
 
-        feat_kicker: "ONE CORE · THREE SURFACES",
-        feat_h2: "Engineered for reproducible MD workflows, not fragile shell glue.",
+        cap_kicker: "v0.7.0 SCIENTIFIC CAPABILITY MAP",
+        cap_h2: "End-to-end coverage from complex prep to 600 DPI publication.",
+        cap_sub: "Four integrated pillars—including 2D Boltzmann FEL, H-bond/salt-bridge & MM-PBSA decomposition, FEP gmx bar, Umbrella/WHAM, live 3D RMSF coloring, and HITL MCP diff workflows.",
         f1_tag: "ZERO-DOWNLOAD HPC",
         f1_t: "SSH-Tunneled Trajectory Streaming",
         f1_d: "Run <code>gmx-studio-daemon</code> on your cluster with a mandatory 256-bit CSPRNG token and scrub multi-GB <code>.xtc</code>/<code>.edr</code> over <code>ssh -N -L</code>.",
@@ -1134,16 +1272,16 @@
         f2_d: "Typed stdio MCP server (<code>gmx-mcp</code>) with workspace-root anti-symlink sandbox, 4-job atomic lock ledger, and HITL Unified Diff <code>.mdp</code> patching.",
         f3_tag: "-MAXWARN 0",
         f3_t: "Scientific Audit Guardrails",
-        f3_d: "Pre-flight <code>#ifdef</code>/net-charge topology auditor, GPU <code>.mdp</code> performance doctor, Equilibration Gatekeeper, and <code>simulation_manifest.json</code>.",
+        f3_d: "Pre-flight <code>#ifdef</code>/net-charge topology auditor, GPU <code>.mdp</code> performance doctor, complex prep wizard, and <code>simulation_manifest.json</code>.",
         f4_tag: "600 DPI EXPORT",
-        f4_t: "Publication 2D XVG & EDR Plotting",
-        f4_d: "Decoupled white ACS/Nature canvases over 9 UI themes, Okabe-Ito colorblind-safe palettes, vector SVG, and LaTeX/Word three-line tables.",
+        f4_t: "FEL, H-Bond & Ensemble Plotting",
+        f4_d: "Decoupled white ACS/Nature canvases over 9 UI themes, 2D Boltzmann FEL, MM-PBSA residue decomposition, <code>Mean ± 1σ</code> overlay & LaTeX/Word tables.",
         f5_tag: "ZERO-OOM 3D",
         f5_t: "Streaming 3Dmol WebGL Player",
-        f5_d: "72-byte <code>GMXF</code> binary frame streaming with in-place <code>Float32Array</code> hot-patching (up to ~100k atoms) and <code>molnova.scene.v1</code> handoff.",
-        f6_tag: "DUAL-ENGINE",
-        f6_t: "Standard GROMACS + OPV Profile",
-        f6_d: "1-click workspace switcher separates clean standard GROMACS workflows from DynaMol OPV thin-film evaporation & provenance contracts.",
+        f5_d: "72-byte <code>GMXF</code> binary streaming with live B-factor/RMSF coloring, distance/angle/dihedral measures, and <code>molnova.scene.v1</code> handoff.",
+        f6_tag: "ENHANCED MD",
+        f6_t: "FEP, Umbrella/WHAM & OPV Profile",
+        f6_d: "Dedicated wizards for λ-window <code>gmx bar</code>, Umbrella/SMD <code>gmx wham</code>, PLUMED MetaD/ABF, and 1-click Standard GROMACS / OPV profile switching.",
 
         cmp_kicker: "HONEST COMPARISON",
         cmp_h2: "Complements upstream engines and dedicated 3D renderers.",
@@ -1154,7 +1292,7 @@
         cmp_col_cg: "CHARMM-GUI",
         cmp_col_py: "Thin Python MCPs",
         c1_cap: "Native desktop installer",
-        c1_ours: "✓ 3.56–6.81 MB (Tauri 2)",
+        c1_ours: "✓ 3.60–6.87 MB (Tauri 2)",
         c1_vmd: "100–500+ MB",
         c1_cg: "Web only",
         c1_py: "None (CLI only)",
@@ -1209,38 +1347,47 @@
         q1_t: "Do I need GROMACS installed locally to inspect <code>.edr</code>, <code>.xtc</code>, or <code>.top</code> files?",
         q1_a: "No. DynaMol-Studio decodes GROMACS ENX v1–v5 <code>.edr</code> files, indexes <code>.xtc</code>/<code>.dmtj</code> frames, and runs <code>#include</code>/<code>#ifdef</code> topology preflight checks in pure Rust with zero local <code>gmx</code> binary required.",
         q2_t: "How is the headless HPC daemon secured on multi-user login nodes?",
-        q2_a: "<code>gmx-studio-daemon</code> binds to <code>127.0.0.1</code> by default, generates a mandatory 256-bit OS CSPRNG Bearer token on startup, enforces <code>--workspace-root</code> anti-symlink sandboxing across all RPC handlers, rejects HTTP smuggling headers, and blocks <code>LD_PRELOAD</code>/<code>DYLD_INSERT_LIBRARIES</code> injection (audited in <code>FAILURE_LEDGER.md</code> RT-01..RT-22).",
+        q2_a: "<code>gmx-studio-daemon</code> binds to <code>127.0.0.1</code> by default, generates a mandatory 256-bit OS CSPRNG Bearer token on startup (or reads <code>GMX_STUDIO_TOKEN</code>), enforces <code>--workspace-root</code> anti-symlink sandboxing across all RPC handlers, rejects HTTP smuggling headers, and blocks <code>LD_PRELOAD</code>/<code>DYLD_INSERT_LIBRARIES</code> injection (audited in <code>FAILURE_LEDGER.md</code> RT-01..RT-22).",
         q3_t: "I only run standard biomolecular GROMACS—will OPV panels clutter my UI?",
         q3_a: "No. A 1-click Workspace Profile switcher separates <strong>Standard GROMACS</strong> from specialized <strong>OPV Ecosystem</strong> panels so general biomolecular users get a clean interface.",
         q4_t: "Why do the npm package and CLI still use <code>gromacs-studio</code> / <code>gmx-mcp</code> names?",
         q4_a: "DynaMol-Studio was originally published as <code>GROMACS-Studio</code>. Keeping <code>@yangdw2024/gromacs-studio</code>, <code>gmx-mcp</code>, and <code>gmx-studio-daemon</code> guarantees 100% backward compatibility for existing scripts and MCP configs.",
 
         honesty_box: "<strong>Scientific Honesty:</strong> Process exit code <code>0</code> confirms execution completion—never force-field, ensemble, or convergence correctness. Always inspect <code>.gro</code>, <code>md.log</code>, and equilibrium criteria.",
-        footer_links: 'Licensed under <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener">Third-Party Licenses</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/FAILURE_LEDGER.md" target="_blank" rel="noopener">Red-Team Ledger</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/paper/paper.md" target="_blank" rel="noopener">JOSS Paper Draft</a> · Not affiliated with the GROMACS development team.'
+        footer_links: 'Licensed under <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT</a> · <a href="https://crates.io/crates/gmx-core" target="_blank" rel="noopener">crates.io/gmx-core</a> · <a href="https://crates.io/crates/gmx-mcp" target="_blank" rel="noopener">crates.io/gmx-mcp</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/FAILURE_LEDGER.md" target="_blank" rel="noopener">Red-Team Ledger</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/paper/paper.md" target="_blank" rel="noopener">JOSS Draft</a> · Part of the <a href="https://yangdw2024.github.io/CalChem/" target="_blank" rel="noopener">CalChem</a> &amp; OPV research toolchain · Not affiliated with the GROMACS development team.'
       },
       zh: {
-        page_title: "DynaMol-Studio · 3.56 MB 原生 GROMACS 科研工作台、零下载超算流式守护进程与 22 工具 Rust MCP",
+        page_title: "DynaMol-Studio · 3.60 MB 原生 GROMACS 科研工作台、零下载超算流式守护进程与 22 工具 Rust MCP (v0.7.0)",
+        nav_arch: "系统架构",
         nav_bench: "性能基准",
-        nav_feat: "核心特性",
+        nav_cap: "能力地图",
         nav_cmp: "能力对比",
         nav_gal: "界面预览",
         nav_faq: "常见问题",
         nav_sandbox: "在线沙盒",
         hero_pill: "纯 Rust 内核 · 生产 0 .unwrap() · RT-01..RT-22 红队加固 · 三端全绿 CI",
-        hero_h1: "3.56 MB 原生 GROMACS 科研工作台，打通桌面、浏览器与 MCP。",
+        hero_h1: "3.60 MB 原生 GROMACS 科研工作台，打通桌面、浏览器与 MCP。",
         hero_sub: "免下载直看远端超算 <code>.edr</code> 能量与 <code>.xtc</code>/<code>.dmtj</code> 轨迹，强制 <code>-maxwarn 0</code> 留痕审计，一键导出 600 DPI ACS/Nature 科研图，并通过 22 工具安全沙箱 Rust MCP 接入 AI Agent。",
         cta_sandbox: "打开在线交互沙盒 →",
         cta_dl: "下载 v0.7.0",
         cta_skill: "Agent SKILL.md",
         dl_verified: "已校验",
+        s1: "Windows 原生安装包",
+        s2: "桌面 / 守护进程同构 RPC",
+        s3: "安全沙箱 Rust MCP",
+        s4: "Vitest / Rust / Python 测试",
         preview_title: "DynaMol-Studio v0.7.0 · Dockview 自由停靠工作台实机演示",
         preview_try: "体验在线交互沙盒 →",
         tab_ai: "让 AI 自动安装",
         tab_mcp: "MCP 配置",
         tab_hpc: "零下载超算 SSH 隧道",
-        tab_bench: "复现性能基准",
+        tab_cargo: "Cargo / 性能基准",
         copy_idle: "复制",
         copy_done: "已复制 ✓",
+
+        arch_kicker: "统一纯 RUST 分层架构",
+        arch_h2: "同一套科学内核，同时驱动桌面端、SSH 守护进程与 AI Agent。",
+        arch_sub: "彻底杜绝多端逻辑漂移：全部 73 项命令共享 crates/gmx-core，严格沙箱隔离、生产 0 .unwrap()，完整对接 OPV 生态契约。",
 
         bench_kicker: "可复现纯 RUST 内核基准",
         bench_h2: "全部低于 4 ms 的二进制解析——远低于单帧 60 FPS 预算。",
@@ -1260,8 +1407,9 @@
         b6_t: "增量 md.log 遥测解析器",
         b6_f: "1,000 能量块（约 1 万行，289.1 KiB）",
 
-        feat_kicker: "一套纯 RUST 内核 · 三端同构形态",
-        feat_h2: "为可复现分子动力学工作流而生，告别脆弱脚本拼接。",
+        cap_kicker: "v0.7.0 全链路科学能力地图",
+        cap_h2: "从复合物搭建、增强采样到 600 DPI 出版级出图全覆盖。",
+        cap_sub: "四大核心支柱：涵盖 2D Boltzmann FEL 自由能面、氢键/盐桥与 MM-PBSA 残基分解、FEP gmx bar、Umbrella/WHAM、3D RMSF 着色与 HITL MCP Diff 审批闭环。",
         f1_tag: "零下载超算",
         f1_t: "SSH 隧道远端轨迹流式直看",
         f1_d: "在集群启动带强制 256-bit CSPRNG 令牌的 <code>gmx-studio-daemon</code>，通过 <code>ssh -N -L</code> 免下载拖动数十 GB <code>.xtc</code>/<code>.edr</code>。",
@@ -1269,17 +1417,17 @@
         f2_t: "安全沙箱 AI Agent 编排",
         f2_d: "强类型 stdio MCP 服务（<code>gmx-mcp</code>），内置防符号链接越权沙箱、4 作业原子并发锁与 HITL Unified Diff <code>.mdp</code> 补丁审阅。",
         f3_tag: "-MAXWARN 0",
-        f3_t: "科研级审计与收敛防呆",
-        f3_d: "内置 <code>#ifdef</code>/净电荷拓扑预检、GPU <code>.mdp</code> 性能医生、平衡态守门员与 <code>simulation_manifest.json</code> 覆写留痕。",
+        f3_t: "科研级审计与复合物向导",
+        f3_d: "内置 <code>#ifdef</code>/净电荷拓扑预检、GPU <code>.mdp</code> 性能医生、蛋白–配体复合物搭建向导与 <code>simulation_manifest.json</code> 留痕。",
         f4_tag: "600 DPI 出版出图",
-        f4_t: "期刊级 2D XVG & EDR 绘图",
-        f4_d: "9 套 UI 主题与纯白 ACS/Nature 画布解耦，内置 Okabe-Ito 色盲友好配色、真矢量 SVG 与 LaTeX/Word 三线表导出。",
+        f4_t: "FEL 自由能面、氢键与系综叠加",
+        f4_d: "9 套 UI 主题与纯白 ACS/Nature 画布解耦，支持 2D Boltzmann FEL、MM-PBSA 残基分解、<code>Mean ± 1σ</code> 叠加及 LaTeX/Word 三线表。",
         f5_tag: "零内存膨胀 3D",
         f5_t: "流式 3Dmol WebGL 播放器",
-        f5_d: "72 字节 <code>GMXF</code> 二进制帧流配合 <code>Float32Array</code> 原地热更新（推荐 10 万原子内），支持 <code>molnova.scene.v1</code> 交接。",
-        f6_tag: "双引擎视图",
-        f6_t: "标准 GROMACS + OPV 生态切换",
-        f6_d: "一键切换工作区视图，将纯净标准 GROMACS 流程与 DynaMol OPV 薄膜蒸发及溯源契约清晰隔离。",
+        f5_d: "72 字节 <code>GMXF</code> 二进制流配合实时 B-factor/RMSF 着色、距离/键角/二面角测量与 <code>molnova.scene.v1</code> 交接。",
+        f6_tag: "增强采样与双引擎",
+        f6_t: "FEP、Umbrella/WHAM 与 OPV 切换",
+        f6_d: "内置 λ 窗口 <code>gmx bar</code>、Umbrella/SMD <code>gmx wham</code>、PLUMED MetaD/ABF 向导，一键隔离标准 GROMACS 与 OPV 视图。",
 
         cmp_kicker: "诚实能力对比",
         cmp_h2: "与上游模拟引擎和专业百万原子渲染器清晰互补。",
@@ -1290,7 +1438,7 @@
         cmp_col_cg: "CHARMM-GUI",
         cmp_col_py: "薄壳 Python MCP",
         c1_cap: "原生桌面安装包体积",
-        c1_ours: "✓ 3.56–6.81 MB (Tauri 2)",
+        c1_ours: "✓ 3.60–6.87 MB (Tauri 2)",
         c1_vmd: "100–500+ MB",
         c1_cg: "仅网页端",
         c1_py: "无界面（仅 CLI）",
@@ -1345,14 +1493,14 @@
         q1_t: "本机没装 GROMACS，能直接查看 <code>.edr</code>、<code>.xtc</code> 或 <code>.top</code> 文件吗？",
         q1_a: "可以。DynaMol-Studio 使用纯 Rust 直接解码 GROMACS ENX v1–v5 <code>.edr</code> 文件、索引 <code>.xtc</code>/<code>.dmtj</code> 轨迹帧并执行 <code>#include</code>/<code>#ifdef</code> 拓扑净电荷体检，完全不依赖本机 <code>gmx</code>。",
         q2_t: "在多用户超算登录节点运行无头守护进程安全吗？",
-        q2_a: "<code>gmx-studio-daemon</code> 默认仅绑定 <code>127.0.0.1</code>，启动强制生成 256-bit OS CSPRNG Bearer Token，所有 RPC 均受 <code>--workspace-root</code> 防符号链接沙箱约束，拒绝 HTTP 走私请求头并阻断 <code>LD_PRELOAD</code>/<code>DYLD_INSERT_LIBRARIES</code> 注入（详见 <code>FAILURE_LEDGER.md</code> RT-01..RT-22）。",
+        q2_a: "<code>gmx-studio-daemon</code> 默认仅绑定 <code>127.0.0.1</code>，启动强制生成 256-bit OS CSPRNG Bearer Token（或通过 <code>GMX_STUDIO_TOKEN</code> 传入），所有 RPC 均受 <code>--workspace-root</code> 防符号链接沙箱约束，拒绝 HTTP 走私请求头并阻断 <code>LD_PRELOAD</code>/<code>DYLD_INSERT_LIBRARIES</code> 注入（详见 <code>FAILURE_LEDGER.md</code> RT-01..RT-22）。",
         q3_t: "我只做标准生物大分子 GROMACS 模拟，OPV 面板会干扰界面吗？",
         q3_a: "不会。顶栏支持一键切换 <strong>Standard GROMACS</strong> 与 <strong>OPV Ecosystem</strong> 工作区配置，通用生物分子用户可获得完全干净的标准界面。",
         q4_t: "为什么 npm 包和 CLI 仍保留 <code>gromacs-studio</code> / <code>gmx-mcp</code> 名称？",
         q4_a: "DynaMol-Studio 前身为 <code>GROMACS-Studio</code>。继续保留 <code>@yangdw2024/gromacs-studio</code>、<code>gmx-mcp</code> 与 <code>gmx-studio-daemon</code> 命名，可确保既有脚本与 MCP 配置 100% 向后兼容。",
 
         honesty_box: "<strong>科学诚实声明：</strong> 进程退出码 <code>0</code> 仅确认外部程序执行完毕，绝不代表力场、系综或收敛判据已通过科学验证；请务必核查 <code>.gro</code>、<code>md.log</code> 与平衡态指标。",
-        footer_links: '基于 <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT 协议</a>开源 · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/SECURITY.md" target="_blank" rel="noopener">安全策略</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener">第三方许可</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/FAILURE_LEDGER.md" target="_blank" rel="noopener">红队回归台账</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/paper/paper.md" target="_blank" rel="noopener">JOSS 论文稿</a> · 与 GROMACS 官方开发团队无隶属关系。'
+        footer_links: '基于 <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/LICENSE" target="_blank" rel="noopener">MIT 协议</a>开源 · <a href="https://crates.io/crates/gmx-core" target="_blank" rel="noopener">crates.io/gmx-core</a> · <a href="https://crates.io/crates/gmx-mcp" target="_blank" rel="noopener">crates.io/gmx-mcp</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/SECURITY.md" target="_blank" rel="noopener">安全策略</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/FAILURE_LEDGER.md" target="_blank" rel="noopener">红队回归台账</a> · <a href="https://github.com/yangdw2024/DynaMol-Studio/blob/main/paper/paper.md" target="_blank" rel="noopener">JOSS 论文稿</a> · 同系科研工具：<a href="https://yangdw2024.github.io/CalChem/" target="_blank" rel="noopener">CalChem</a> · 与 GROMACS 官方开发团队无隶属关系。'
       }
     };
 
@@ -1363,9 +1511,19 @@
     const codeBlock = document.getElementById("codeBlock");
     const copyBtn = document.getElementById("copyBtn");
     const langBtn = document.getElementById("langBtn");
+    const themeBtn = document.getElementById("themeBtn");
 
     function renderCode() {
       codeBlock.textContent = SNIPPETS[currentTab];
+    }
+
+    function applyTheme(t) {
+      document.documentElement.setAttribute("data-theme", t);
+      themeBtn.textContent = t === "dark" ? "☀" : "☾";
+      themeBtn.title = t === "dark" ? "Switch to Light Theme" : "Switch to Dark Theme";
+      const m = document.getElementById("themeColorMeta");
+      if (m) m.setAttribute("content", t === "dark" ? "#050807" : "#f8fafc");
+      try { localStorage.setItem("dynamol-site-theme", t); } catch (e) {}
     }
 
     function applyLang(lang) {
@@ -1384,6 +1542,11 @@
       });
       if (lightbox.classList.contains("open")) updateLightbox();
     }
+
+    themeBtn.addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
 
     document.querySelectorAll(".term-tab").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -1428,9 +1591,7 @@
       lightbox.classList.add("open");
     }
 
-    function closeLightbox() {
-      lightbox.classList.remove("open");
-    }
+    function closeLightbox() { lightbox.classList.remove("open"); }
 
     document.querySelectorAll(".shot").forEach(btn => {
       btn.addEventListener("click", () => openLightbox(Number(btn.dataset.idx || 0)));
@@ -1447,6 +1608,7 @@
     });
 
     renderCode();
+    applyTheme(document.documentElement.getAttribute("data-theme") || "dark");
     applyLang(currentLang);
   </script>
 </body>
