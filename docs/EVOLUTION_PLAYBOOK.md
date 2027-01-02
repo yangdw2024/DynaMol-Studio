@@ -728,6 +728,33 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E8**: Multi-trajectory 3D RMSD/RMSF per-residue B-factor coloring & trajectory comparison overlay in `MoleculeViewport3D`.
   - **Campaign E9**: Interactive GROMACS `gmx_MMPBSA` per-residue energy decomposition heatmap & top hotspot residue table in `MmpbsaTab`.
 
+---
+
+## Run #26 — Campaign E9 (v0.7.0 Feature Expansion #8): Interactive `gmx_MMPBSA` Per-Residue Energy Decomposition Parser, Top Hotspot Ranking & CSV Export in `MmpbsaTab`
+- **Date**: 2027-01-01
+- **Baseline HEAD**: `08081e1` (`v0.6.0` + local ahead 7)
+- **Execution Mode**: Direct orchestrator implementation (serial execution with zero background write conflicts)
+- **Diagnosis**:
+  - `MmpbsaTab` already generated `mmpbsa.in`, launched `gmx_MMPBSA`, and parsed global binding free-energy tables (`FINAL_RESULTS_MMPBSA.dat`), but lacked per-residue decomposition (`FINAL_DECOMP_MMPBSA.dat`) parsing, receptor/ligand hotspot identification (`|ΔG| >= 1.0 kcal/mol`), energy-component visual magnitude bars, and tabular export for publication figures.
+- **Implementation Summary**:
+  - Created `src/tabs/mmpbsa/mmpbsaDecompHelpers.ts` (**212 lines**, within `<= 260` guard):
+    - `parseMmpbsaDecompText`: locates the `DELTAS:` / `Total Energy Decomposition:` section (skipping Complex/Receptor/Ligand raw sections and Sidechain/Backbone sub-blocks) for standard 19-column `gmx_MMPBSA` CSV tables as well as compact 6/7-column CSV tables, classifying `R:` (`Receptor`) and `L:` (`Ligand`) roles cleanly.
+    - `summarizeDecompRows`, `filterAndSortDecompRows`: computes favorable/unfavorable/hotspot (`|ΔG| >= 1.0 kcal/mol`) counts and `ΣΔG`, supports role filtering, substring residue search, 3 sort modes (`most_favorable`, `most_unfavorable`, `abs_magnitude`), and `Top N` slicing.
+    - `buildDecompCsv` & `buildDecompInSnippet`: exports escaped CSV (`Residue,Role,VDW,Elec,Polar,NonPolar,Total,SD,SEM`) and generates a clean `&decomp` namelist snippet (`idecomp=2, dec_verbose=3, print_res="within 4"`).
+  - Created `src/tabs/mmpbsa/MmpbsaDecompPanel.tsx` (**213 lines**, within `<= 260` guard) with summary badges, role/sort/search/`Top N` filters, one-click `&decomp` clipboard copy, CSV export, and a three-line hotspot table with inline favorable/unfavorable magnitude bars, and wired it into `src/tabs/MmpbsaTab.tsx` (**217 lines**, well within `<= 240` guard).
+  - Added 7 Vitest unit tests in `src/tabs/mmpbsa/__tests__/mmpbsaDecompHelpers.test.ts` (**107 lines**) covering `DELTAS:` section isolation, compact CSV parsing, hotspot summary math, filtering/sorting/`Top N`, CSV escaping, `&decomp` sanitization, and malformed-input resilience.
+  - Extended `test_mmpbsa_tab_modularized` in `tests/test_architecture_modularity.py` to enforce the presence and `<= 260`-line bound of `mmpbsaDecompHelpers.ts`, `MmpbsaDecompPanel.tsx`, and `__tests__/mmpbsaDecompHelpers.test.ts`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **231/231 passed** (22 test files, **+7 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,344 modules, 10.63s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_mmpbsa_tab_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E8**: Multi-trajectory 3D RMSD/RMSF per-residue B-factor coloring & trajectory comparison overlay in `MoleculeViewport3D`.
+  - **Campaign E10**: End-to-end Hydrogen-Bond & Salt-Bridge Occupancy Analyzer (`gmx hbond` / `hbnum.xvg` / contact lifetime summary) in `MdPipelineTab` & `XvgAnalyzerPanel`.
+
 
 
 

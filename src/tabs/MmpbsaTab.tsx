@@ -7,21 +7,16 @@ import type {
   WorkspaceOverview,
 } from "../types/gromacs";
 import {
-  buildMmpbsaIn,
-  buildMmpbsaRunCommand,
-  convertMmpbsaFrames,
-  parseMmpbsaResults,
-  parseNdxGroups,
-  writeFile,
+  buildMmpbsaIn, buildMmpbsaRunCommand, convertMmpbsaFrames,
+  parseMmpbsaResults, parseNdxGroups, readFile, writeFile,
 } from "../services/tauriBridge";
 import {
-  DEFAULT_MMPBSA_CONFIG,
-  joinMmpbsaPath,
-  resolveWorkspaceDefaults,
-  validateMmpbsaRunInputs,
+  DEFAULT_MMPBSA_CONFIG, joinMmpbsaPath, resolveWorkspaceDefaults, validateMmpbsaRunInputs,
 } from "./mmpbsa/mmpbsaHelpers";
+import { parseMmpbsaDecompText, summarizeDecompRows, type ResidueDecompRow } from "./mmpbsa/mmpbsaDecompHelpers";
 import { MmpbsaConfigForm } from "./mmpbsa/MmpbsaConfigForm";
 import { MmpbsaResultsPanel } from "./mmpbsa/MmpbsaResultsPanel";
+import { MmpbsaDecompPanel } from "./mmpbsa/MmpbsaDecompPanel";
 
 interface MmpbsaTabProps {
   lang: Language;
@@ -56,9 +51,11 @@ export const MmpbsaTab: React.FC<MmpbsaTabProps> = ({
   const [receptorGrp, setReceptorGrp] = useState(1);
   const [ligandGrp, setLigandGrp] = useState(13);
   const [outDatFile, setOutDatFile] = useState("FINAL_RESULTS_MMPBSA.dat");
+  const [decompFile, setDecompFile] = useState("FINAL_DECOMP_MMPBSA.dat");
   const [ndxGroups, setNdxGroups] = useState<Array<[number, string]>>([]);
   const [mmpbsaIn, setMmpbsaIn] = useState("");
   const [resultSummary, setResultSummary] = useState<MmpbsaResultSummary | null>(null);
+  const [decompRows, setDecompRows] = useState<ResidueDecompRow[]>([]);
 
   useEffect(() => {
     const next = resolveWorkspaceDefaults(overview, { tprFile, xtcFile, ndxFile, topFile });
@@ -165,55 +162,56 @@ export const MmpbsaTab: React.FC<MmpbsaTabProps> = ({
     }
   };
 
+  const handleParseDecomp = async () => {
+    try {
+      const targetPath = joinMmpbsaPath(workDir, decompFile.trim() || "FINAL_DECOMP_MMPBSA.dat");
+      const raw = await readFile(targetPath);
+      const parsed = parseMmpbsaDecompText(raw);
+      setDecompRows(parsed);
+      const s = summarizeDecompRows(parsed, 1.0);
+      onLog(
+        parsed.length > 0 ? "system" : "stderr",
+        parsed.length > 0
+          ? `已解析 ${parsed.length} 个残基能量分解（热点 |ΔG|≥1.0 kcal/mol: ${s.hotspotCount} 个）`
+          : `未在 ${decompFile} 中解析到有效残基分解数据，请确认已开启 &decomp`
+      );
+    } catch (err) {
+      onLog("stderr", `解析 ${decompFile} 失败: ${err}`);
+    }
+  };
+
   return (
     <div className="space-y-4 text-xs">
       <MmpbsaConfigForm
-        lang={lang}
-        workDir={workDir}
-        mmpbsaExe={mmpbsaExe}
-        startPs={startPs}
-        endPs={endPs}
-        dtPs={dtPs}
-        cfg={cfg}
-        tprFile={tprFile}
-        xtcFile={xtcFile}
-        ndxFile={ndxFile}
-        topFile={topFile}
-        receptorGrp={receptorGrp}
-        ligandGrp={ligandGrp}
-        inFileName={inFileName}
-        outDatFile={outDatFile}
-        ndxGroups={ndxGroups}
-        onMmpbsaExeChange={setMmpbsaExe}
-        onStartPsChange={setStartPs}
-        onEndPsChange={setEndPs}
-        onDtPsChange={setDtPs}
-        onCfgChange={setCfg}
-        onTprFileChange={setTprFile}
-        onXtcFileChange={setXtcFile}
-        onNdxFileChange={setNdxFile}
-        onTopFileChange={setTopFile}
-        onReceptorGrpChange={setReceptorGrp}
-        onLigandGrpChange={setLigandGrp}
-        onInFileNameChange={setInFileName}
-        onOutDatFileChange={setOutDatFile}
-        onConvertFrames={convertFrames}
-        onLoadNdxGroups={handleLoadNdxGroups}
-        onGenerateIn={() => void generateIn()}
-        onWriteIn={handleWriteIn}
+        lang={lang} workDir={workDir} mmpbsaExe={mmpbsaExe}
+        startPs={startPs} endPs={endPs} dtPs={dtPs} cfg={cfg}
+        tprFile={tprFile} xtcFile={xtcFile} ndxFile={ndxFile} topFile={topFile}
+        receptorGrp={receptorGrp} ligandGrp={ligandGrp}
+        inFileName={inFileName} outDatFile={outDatFile} ndxGroups={ndxGroups}
+        onMmpbsaExeChange={setMmpbsaExe} onStartPsChange={setStartPs}
+        onEndPsChange={setEndPs} onDtPsChange={setDtPs} onCfgChange={setCfg}
+        onTprFileChange={setTprFile} onXtcFileChange={setXtcFile}
+        onNdxFileChange={setNdxFile} onTopFileChange={setTopFile}
+        onReceptorGrpChange={setReceptorGrp} onLigandGrpChange={setLigandGrp}
+        onInFileNameChange={setInFileName} onOutDatFileChange={setOutDatFile}
+        onConvertFrames={convertFrames} onLoadNdxGroups={handleLoadNdxGroups}
+        onGenerateIn={() => void generateIn()} onWriteIn={handleWriteIn}
         onOpenInEditor={
           onOpenEditorFile
-            ? async () => {
-                await handleWriteIn();
-                onOpenEditorFile(inFileName.trim() || "mmpbsa.in");
-              }
+            ? async () => { await handleWriteIn(); onOpenEditorFile(inFileName.trim() || "mmpbsa.in"); }
             : undefined
         }
-        onRunMmpbsa={handleRunMmpbsa}
-        onParseResults={handleParseResults}
+        onRunMmpbsa={handleRunMmpbsa} onParseResults={handleParseResults}
       />
 
       <MmpbsaResultsPanel mmpbsaIn={mmpbsaIn} resultSummary={resultSummary} />
+      <MmpbsaDecompPanel
+        decompFile={decompFile}
+        decompRows={decompRows}
+        onDecompFileChange={setDecompFile}
+        onParseDecomp={() => void handleParseDecomp()}
+        onLog={onLog}
+      />
     </div>
   );
 };

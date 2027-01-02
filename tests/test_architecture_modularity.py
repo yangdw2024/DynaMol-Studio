@@ -386,9 +386,12 @@ class ArchitectureModularityTests(unittest.TestCase):
         mp_dir = REPO_ROOT / "src" / "tabs" / "mmpbsa"
         required = [
             mp_dir / "mmpbsaHelpers.ts",
+            mp_dir / "mmpbsaDecompHelpers.ts",
             mp_dir / "MmpbsaConfigForm.tsx",
             mp_dir / "MmpbsaResultsPanel.tsx",
+            mp_dir / "MmpbsaDecompPanel.tsx",
             mp_dir / "__tests__" / "mmpbsaHelpers.test.ts",
+            mp_dir / "__tests__" / "mmpbsaDecompHelpers.test.ts",
         ]
         for module in required:
             self.assertTrue(module.is_file(), f"Missing modularized mmpbsa module: {module.name}")
