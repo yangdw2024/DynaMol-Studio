@@ -1,5 +1,5 @@
 import React from "react";
-import { Pause, Play, RefreshCw, RotateCcw } from "lucide-react";
+import { Activity, Pause, Play, RefreshCw, RotateCcw } from "lucide-react";
 import type { ExecutionTarget } from "../../types/gromacs";
 
 interface LiveMonitorToolbarProps {
@@ -14,6 +14,8 @@ interface LiveMonitorToolbarProps {
   onRefresh: () => void;
   onResetAndRead: () => void;
   onPrepareResume: () => void;
+  qcOpen: boolean;
+  onToggleQc: () => void;
   isTauri: boolean;
 }
 
@@ -29,6 +31,8 @@ export const LiveMonitorToolbar: React.FC<LiveMonitorToolbarProps> = ({
   onRefresh,
   onResetAndRead,
   onPrepareResume,
+  qcOpen,
+  onToggleQc,
   isTauri,
 }) => {
   return (
@@ -97,6 +101,24 @@ export const LiveMonitorToolbar: React.FC<LiveMonitorToolbarProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onToggleQc}
+          className="gmx-btn gmx-btn-sm"
+          title="四分段块平均收敛性诊断与 Markdown 质控报告"
+          style={
+            qcOpen
+              ? {
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent)",
+                  color: "var(--accent)",
+                }
+              : undefined
+          }
+        >
+          <Activity className="w-3 h-3" />
+          平衡收敛诊断
+        </button>
         <button type="button" onClick={onPrepareResume} className="gmx-btn gmx-btn-sm">
           生成 -cpi -append 续跑命令
         </button>

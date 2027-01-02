@@ -300,7 +300,10 @@ class ArchitectureModularityTests(unittest.TestCase):
             lm_dir / "LiveMonitorToolbar.tsx",
             lm_dir / "LiveMonitorAlertsAndKpis.tsx",
             lm_dir / "ResumeCommandCard.tsx",
+            lm_dir / "equilibrationQc.ts",
+            lm_dir / "EquilibrationQcCard.tsx",
             lm_dir / "__tests__" / "liveMonitorHelpers.test.ts",
+            lm_dir / "__tests__" / "equilibrationQc.test.ts",
         ]
         for module in required:
             self.assertTrue(module.is_file(), f"Missing modularized liveMonitor module: {module.name}")

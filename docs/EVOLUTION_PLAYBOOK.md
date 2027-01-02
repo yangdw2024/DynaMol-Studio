@@ -811,6 +811,34 @@ Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\
   - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
   - **Campaign E12**: Automated Equilibration Convergence Diagnostic Report (Block-Averaged Drift, Drift-Slope Pass/Fail Matrix & One-Click Markdown/HTML QC Summary Export) across `LiveMonitorPanel` & `XvgAnalyzerPanel`.
 
+---
+
+## Run #29 — Campaign E12: Automated Equilibration Convergence Diagnostic & Block-Averaged QC Report in `LiveMonitorPanel`
+- **Date**: 2027-01-02
+- **Baseline HEAD**: `318d3da` (v0.6.0, local `main` ahead 10)
+- **Execution Mode**: Direct orchestrator implementation (serial execution; zero background write conflicts)
+- **Diagnosis**:
+  - `LiveMonitorPanel` displayed instantaneous KPIs, threshold alerts, and a single-metric ECharts trend curve, but lacked a statistical **equilibration convergence audit** across all 5 thermodynamic observables (`temperature`, `potential`, `pressure`, `density`, `volume`) with block-averaged standard error (SEM), linear drift slope (/ns), early-vs-late half-block shift, and publication/SI-ready Markdown QC report export.
+- **Implementation Summary**:
+  - Created `src/panels/liveMonitor/equilibrationQc.ts` (316 lines, pure TypeScript, zero React/ECharts imports, iterative bounds with zero `Math.min(...` / `Math.max(...`):
+    - `computeBlockSem`: 4-block Flyvbjerg-style block-averaged standard error of the mean.
+    - `computeDriftPerNs`: ordinary least-squares (OLS) drift slope scaled to per-nanosecond units.
+    - `evaluateEquilibrationQc`: evaluates all 5 thermodynamic observables over `windowPoints: TelemetryPoint[]`, computing early/late half-block means, half-block shift, 4-block SEM, drift/ns, per-metric `pass`/`warn`/`fail`/`insufficient` verdicts (including thermostat target-temperature offset checks), and an overall trajectory verdict (`converged` / `equilibrating` / `unconverged` / `insufficient`).
+    - `buildEquilibrationMarkdownReport`: generates a structured lab-notebook / Supporting Information Markdown QC table with metadata and per-observable diagnostics.
+  - Created `src/panels/liveMonitor/EquilibrationQcCard.tsx` (118 lines, theme-CSS-variable compliant, zero `bg-slate-*` / `uppercase`) displaying the overall convergence verdict badge, 5-row block-averaged diagnostic table, and one-click `复制 MD` / `导出 QC (.md)` actions.
+  - Wired `平衡收敛诊断` toggle button into `src/panels/liveMonitor/LiveMonitorToolbar.tsx` and integrated `<EquilibrationQcCard />` into `src/panels/LiveMonitorPanel.tsx` (strictly keeping `LiveMonitorPanel.tsx <= 280` lines).
+  - Added 7 Vitest unit tests in `src/panels/liveMonitor/__tests__/equilibrationQc.test.ts` and extended `test_live_monitor_panel_modularized` in `tests/test_architecture_modularity.py`.
+- **Independent Multi-Tier Promotion Gate**:
+  - `npm test` (Vitest): **252/252 passed** (25 test files, **+7 new tests**)
+  - `npm run build` (`tsc && vite build`): **Passed** (0 errors, 2,350 modules, 9.78s)
+  - `python -m unittest discover -s tests -p "test_*.py" -v`: **27/27 passed** (`test_live_monitor_panel_modularized` extended & verified)
+  - `cargo fmt --all -- --check`: **Passed**
+  - `cargo test --workspace`: **151/151 passed** (`0 .unwrap()` in `crates/gmx-core/src`)
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **Passed** (0 warnings)
+- **Next Milestone Queue (v0.7.0 Feature Expansion Track)**:
+  - **Campaign E11**: Secondary Structure Timeline (`DSSP` / `gmx dssp` / `scount.xvg`) & Ramachandran $(\phi, \psi)$ Density Plotter in `XvgAnalyzerPanel`.
+  - **Campaign E13**: Free Energy Landscape (2D FEL / PCA-RMSD-Rg Boltzman Projection & Minima Finder) in `XvgAnalyzerPanel`.
+
 
 
 
