@@ -3,6 +3,20 @@
 All notable changes to **DynaMol-Studio** (formerly `GROMACS-Studio`) are documented in this file.
 Versioning follows [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2027-01-02
+
+### Added
+- **2D Boltzmann Free Energy Landscape (FEL) Analyzer (`src/panels/xvgAnalyzer/{xvgFelMath.ts,XvgFelModalCard.tsx}`)**: Joint 2D histogram free-energy surface `G(x, y) = -k_B T ln(P / P_max)`, automatic local-minima basin detection, interactive heatmap modal, CSV export, and `gmx sham` workflow command generation.
+- **Block-Averaged Equilibration Convergence QC Matrix (`src/panels/liveMonitor/{equilibrationQc.ts,EquilibrationQcCard.tsx}`)**: Rolling block-mean / standard-error / drift-slope QC diagnostics for Live Monitor with structured Markdown convergence report export.
+- **Hydrogen-Bond & Salt-Bridge Contact Occupancy Analyzer (`src/panels/xvgAnalyzer/{xvgContactMath.ts,XvgContactOccupancyBar.tsx}`)**: Contact occupancy statistics, continuous burst-lifetime extraction, and CSV export directly inside the XVG analyzer.
+- **3D Per-Residue B-Factor / RMSF Thermal Coloring (`src/panels/viewport3d/{bfactorColoring.ts,useBfactorOverlay.ts}`)**: Parse `rmsf.xvg` per-residue flexibility curves and map thermal color gradients onto the 3D WebGL structure with an interactive legend.
+- **Interactive 3D Geometry Measurement & Trajectory Tracking (`src/panels/viewport3d/{geometryMeasure.ts,ViewportOverlayHud.tsx,ViewportToolbar.tsx}`)**: Live distance, bond-angle, and dihedral measurement overlays tracked across scrubbed trajectory frames with TSV export.
+- **MM-PBSA Per-Residue Energy Decomposition & Hotspot Ranking (`src/tabs/mmpbsa/{mmpbsaDecompHelpers.ts,MmpbsaDecompPanel.tsx}`)**: Parses per-residue contribution tables, ranks binding hotspots, and exports CSV reports.
+- **Alchemical FEP λ-Window & Umbrella Sampling / SMD PMF + WHAM Workflows (`src/tabs/advancedSampling/*`)**: Adds λ-window MDP batch generation and `gmx bar` command building alongside native Umbrella Sampling / SMD PMF & `gmx wham` pipelines; modularizes `AdvancedSamplingTab`.
+- **Replicate Ensemble Envelope & XVG Signal Processing (`src/panels/xvgAnalyzer/{xvgEnsembleMath.ts,xvgSignalMath.ts}`)**: Adds multi-replicate `Mean ± 1σ` envelope alignment on a shared linear X grid (with Ensemble CSV export), centered moving-average smoothing overlay, Y-axis normalization (`Min-Max`, `Z-Score`, `Δ vs t₀`), and OLS drift slope (`k = dy/dx`).
+- **Protein-Ligand & Membrane Complex Prep Wizard (`src/tabs/structure/{complexPrepHelpers.ts,ComplexPrepSection.tsx}`)**: Generates `index.ndx` group recipes and `posre_lig.itp` restraint workflows for complex preparation.
+- **Live Terminal Search, Throughput/Error Diagnostics & Modularization (`src/panels/terminalJobs/*`)**: Adds live log search, throughput/error diagnostics, fixes duplicate `LiveMonitor` mounting, and decomposes `TerminalJobsPanel`.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

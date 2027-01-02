@@ -20,7 +20,7 @@ body:
     attributes:
       label: Environment
       description: OS, DynaMol-Studio version, and GROMACS version (if applicable)
-      placeholder: "Windows 11 / Ubuntu 22.04 · v0.6.0 · GROMACS 2025.4"
+      placeholder: "Windows 11 / Ubuntu 22.04 · v0.7.0 · GROMACS 2025.4"
     validations:
       required: true
   - type: textarea

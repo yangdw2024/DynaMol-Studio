@@ -1,6 +1,6 @@
 # DynaMol-Studio Evolution Playbook
 
-Append-only engineering ledger for heavy multi-agent self-evolution runs on `D:\YDW\GROMACS-Studio` (`DynaMol-Studio`).
+Append-only engineering ledger for heavy multi-agent self-evolution runs on `DynaMol-Studio`.
 
 ## Guardrails & Pitfall Blacklist
 - **Never** push to remote (`git push`), bump manifest versions, or publish releases without explicit user approval.
